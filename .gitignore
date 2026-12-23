@@ -1,0 +1,23 @@
+# Local game data, replay recordings, generated scenes and validation artifacts.
+*.abc
+*.abch
+*.apk
+*.assetbundle
+*.blend
+*.blend[0-9]*
+*.bytes
+*.glb
+*.mp4
+*.png
+*.zip
+*-report.json
+*-validation.json
+*-evidence.json
+bundle-*.json
+installed-dlc-inventory.json
+follow-shot-track.json
+hero-skins-vn.*
+frames/
+input/
+__pycache__/
+ref/

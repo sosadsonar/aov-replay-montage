@@ -1,0 +1,11 @@
+# Python 3.14 (compression.zstd is in its standard library)
+numpy==2.5.5
+unicorn==2.1.4
+pyelftools==0.33
+UnityPy==1.25.4
+lz4==4.4.5
+pillow==13.0.0
+texture2ddecoder==1.0.6
+# reading the game's machine code and tracking a video only
+capstone==5.0.9
+opencv-python-headless==5.1.0.95
