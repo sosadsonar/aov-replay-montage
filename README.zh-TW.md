@@ -33,6 +33,18 @@ $ python -m aov.scene.export_match 1234567890 --at 3:20-3:35
 03m20_clip.flac     這一段的聲音
 ```
 
+## 同一次擊殺，四個鏡頭
+
+都是同樣的三秒，只有鏡頭不同。
+
+| <img src="docs/images/view_game.gif" width="400" alt=""> | <img src="docs/images/view_eyes.gif" width="400" alt=""> |
+| :---: | :---: |
+| 和遊戲一樣從上方看 | 進攻方的第一人稱視角 |
+| <img src="docs/images/view_victim.gif" width="400" alt=""> | <img src="docs/images/view_low.gif" width="400" alt=""> |
+| 被擊殺者的第一人稱視角 | 貼近地面，背景模糊 |
+
+[這些鏡頭怎麼設定](docs/USER_GUIDE.zh-TW.md#鏡頭慢動作輸出影片)
+
 ## 試試看
 
 需要一台 Linux 電腦，以及已 root 並安裝越南版遊戲的 Android 手機。先完成[一次性安裝](docs/USER_GUIDE.zh-TW.md#一次性安裝)，接著執行：

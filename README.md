@@ -28,6 +28,18 @@ $ python -m aov.scene.export_match 1234567890 --at 3:20-3:35
 03m20_clip.flac     the sound of that stretch
 ```
 
+## One kill, four cameras
+
+The same three seconds each time. Only the camera is different.
+
+| <img src="docs/images/view_game.gif" width="400" alt=""> | <img src="docs/images/view_eyes.gif" width="400" alt=""> |
+| :---: | :---: |
+| From above, as in the game | Through the attacker's eyes |
+| <img src="docs/images/view_victim.gif" width="400" alt=""> | <img src="docs/images/view_low.gif" width="400" alt=""> |
+| Through the victim's eyes | Close to the ground, background blurred |
+
+[How to set up these views](docs/USER_GUIDE.md#camera-slow-motion-video)
+
 ## Try it
 
 You need a Linux PC and a rooted Android phone with the Vietnamese build of the game.

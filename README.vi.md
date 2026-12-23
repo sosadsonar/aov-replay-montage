@@ -28,6 +28,18 @@ $ python -m aov.scene.export_match 1234567890 --at 3:20-3:35
 03m20_clip.flac     tiếng của đoạn đó
 ```
 
+## Một mạng, bốn góc quay
+
+Vẫn là ba giây đó, chỉ đổi chỗ đặt camera.
+
+| <img src="docs/images/view_game.gif" width="400" alt=""> | <img src="docs/images/view_eyes.gif" width="400" alt=""> |
+| :---: | :---: |
+| Từ trên xuống như trong game | Qua mắt người tấn công |
+| <img src="docs/images/view_victim.gif" width="400" alt=""> | <img src="docs/images/view_low.gif" width="400" alt=""> |
+| Qua mắt nạn nhân | Sát mặt đất, mờ nền |
+
+[Cách đặt các góc này](docs/USER_GUIDE.vi.md#đặt-camera-quay-chậm-xuất-video)
+
 ## Chạy thử
 
 Cần máy Linux và điện thoại Android đã root, có cài game bản Việt Nam.
