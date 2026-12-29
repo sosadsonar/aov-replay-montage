@@ -45,8 +45,20 @@ window and its commands. GitHub runs them (`.github/workflows/build.yml`):
 | When | What runs |
 | --- | --- |
 | a push or pull request that touches more than the docs | the tests, on Linux |
-| a tag such as `v0.1.0` | Linux, Windows and macOS, then a release with the files |
+| a tag such as `v0.1.0` | Linux, Windows and macOS, then a release with the files and the notes of [CHANGELOG](CHANGELOG.md) |
 | Actions > build > Run workflow | the systems you tick; the files are deleted after 3 days |
+
+GitHub lends few Macs and sometimes none. The release does not wait: it comes out with Linux and Windows, and **Re-run failed jobs** on the same run adds the `.dmg` later.
+
+To build one yourself, on the system it is for, you need `git`, [uv](https://docs.astral.sh/uv/), a C++ compiler (macOS: `xcode-select --install`; Windows: MinGW, and Inno Setup) and the internet:
+
+```sh
+git clone https://github.com/sosadsonar/aov-replay-montage && cd aov-replay-montage
+git clone https://github.com/sosadsonar/skill-builder ../skill-builder       # the keyframe scripts
+uv run --no-project --python 3.14 python tools/package.py --skill ../skill-builder
+```
+
+The file lands in `dist/`. A new version: raise `__version__` in `aov/__init__.py`, write its part of the CHANGELOG, then set the tag.
 
 Files of the game never go into a package. After a game update players copy them again from their own phone; a new package is only needed when the code has to change.
 
@@ -82,15 +94,19 @@ More detail: [NATIVE_VM](docs/NATIVE_VM.md) (running the game's code), [MONTAGE_
 
 | What | Where on the phone | In `lab/input` |
 | --- | --- | --- |
-| `libil2cpp.so` | `/data/data/com.garena.game.kgvn/files/Resources/<versionCode>/arm64-v8a/` | `native/` |
-| `global-metadata.dat` | `<files>/il2cpp/Metadata/` | `native/` |
+| `libil2cpp.so`, `global-metadata.dat` | in the installed app: `lib/arm64-v8a/libResources.so` | `native/` |
 | tables, skills, AI, map design (61 MB) | `<files>/Resources/<version>/` and `<files>/Extra/2022.V3/` | `battle-data/` |
-| models, effects (4.5 GB, copied one by one when needed) | `assetbundle/` in both of those | `bundles/` |
+| models, effects (200 MB of Resources at once; 4.5 GB of Extra, one by one when needed) | `assetbundle/` in both of those | `bundles/` |
 | sound (1.66 GB, `--sound`) | `Resources/<version>/Sound`, `Extra/2022.V3/Sound_DLC` | `sound/phone/` |
 | saved matches | `<files>/RecentRecords/` | `RecentRecords/` |
 
 `<files>` is `/sdcard/Android/data/com.garena.game.kgvn/files`. `lab/input` keeps the game's folder layout. `aov/paths.py` reads `<version>` from
 the copied folders, so do not write `1.64.1` into new code.
+
+**No root is needed.** adb may read `Extra` and the matches, but not the folders in `Resources`. `core/installed.py` takes those out of the installed app: `adb pull` of its parts,
+in them 7z archives packed with Oodle (`assets/game_resources.png` is one), unpacked by `aov/native/ooz`. What a hot patch changed since is in an `.ifs` on the game's server, an MPQ archive that
+begins with `nifs`. Its index, with an MD5 for each file, lies readable on the phone, so only the changed files are fetched, by HTTP range. Measured on 1.64.1.15 from an empty folder:
+3,207 files, 143 of them from the server, every one with the MD5 of the index.
 
 **No RAM dump is needed.** `libil2cpp.so` is packed, but `vm.unpack()` runs its own start code (`DT_INIT`) in Unicorn and saves the result. The
 metadata has a scrambled header; `il2cpp_meta.restore()` calls the library's own function to undo it.

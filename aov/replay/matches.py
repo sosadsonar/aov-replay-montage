@@ -3,8 +3,8 @@
     python -m aov.replay.matches [--phone] [--json]
 "read": the match was played with the game's code already, so everything opens at once. "fits": it was recorded with the build of the game that lies
 here; another one cannot be played (python -m aov.update). "hero" is the hero of the phone's owner. Copying: python -m aov.update --matches.
-"lacks" names the files of the game without which no replay can be played here, "root" says that they come from a rooted phone only. A replay itself,
-.abc and .abch, can be copied by hand.
+"lacks" names the files of the game without which no replay can be played here, "phone" says that they have to be copied from the phone (python -m aov.update).
+A replay itself, .abc and .abch, can be copied by hand.
 """
 import argparse
 import json
@@ -28,14 +28,13 @@ def row(head, match, names, here=True):
 
 
 def lacks():
-    """{"files": what is missing to play a replay, "root": whether only a rooted phone has it}; without root they are here and only have to be prepared."""
-    # the library lies in /data/data, its metadata and parts of Resources are closed to adb
+    """{"files": what is missing to play a replay, "phone": whether it has to come from there}; else the files are here and only have to be prepared."""
     closed = [name for name in ("libil2cpp.so", "global-metadata.dat") if not (paths.NATIVE / name).is_file()]
     if not any((paths.INPUT / "battle-data").glob("Resources/*/*")):
         closed.append("Resources")
     made = [paths.NATIVE / name for name in ("libil2cpp.image.bin", "libil2cpp.places.json", "global-metadata.restored.dat", "il2cpp-names.tsv")]
     made += [paths.DECODED_ZIP, paths.SMALL_ZIP]
-    return {"files": closed or [file.name for file in made if not file.is_file()], "root": bool(closed)}
+    return {"files": closed or [file.name for file in made if not file.is_file()], "phone": bool(closed)}
 
 
 def catalog():
@@ -94,7 +93,7 @@ def main():
         print(f"the phone: {phone}")
     if missing["files"]:
         print(f"no replay can be played yet, missing: {', '.join(missing['files'])}. "
-              + ("Connect a rooted phone with the game, then: python -m aov.update" if missing["root"] else "Prepare them with: python -m aov.update --no-phone"))
+              + ("Connect the phone with the game, then: python -m aov.update" if missing["phone"] else "Prepare them with: python -m aov.update --no-phone"))
 
 
 if __name__ == "__main__":

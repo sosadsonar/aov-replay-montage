@@ -370,9 +370,9 @@ app = QCoreApplication([])
 place.AGAIN = 10
 lists = root / "lists"; lists.mkdir()
 row = lambda match, here: {"match": match, "start": int(match), "seconds": 60, "hero": None, "heroes": [], "here": here, "read": False, "fits": True}
-(lists / "here.json").write_text(json.dumps({"phone": None, "matches": [row("1", True)], "lacks": {"files": [], "root": False}}))
-(lists / "phone.json").write_text(json.dumps({"phone": True, "matches": [row("2", False), row("1", True)], "lacks": {"files": [], "root": False}}))
-(lists / "bad.json").write_text(json.dumps({"phone": "no such folder", "matches": [row("1", True)], "lacks": {"files": [], "root": False}}))
+(lists / "here.json").write_text(json.dumps({"phone": None, "matches": [row("1", True)], "lacks": {"files": [], "phone": False}}))
+(lists / "phone.json").write_text(json.dumps({"phone": True, "matches": [row("2", False), row("1", True)], "lacks": {"files": [], "phone": False}}))
+(lists / "bad.json").write_text(json.dumps({"phone": "no such folder", "matches": [row("1", True)], "lacks": {"files": [], "phone": False}}))
 (lists / "tell.py").write_text("import pathlib, sys\\nprint(pathlib.Path(sys.argv[1]).read_text())\\n")
 os.environ["PYTHONPATH"] += os.pathsep + str(lists)
 work, run, answer, asked = place.Work(), place.Work.run, ["phone"], []
@@ -403,10 +403,28 @@ out["out"] = now("none")
 work.plug(None, "phone: device"); out["quick"] = now("none")          # pulled while it is being read
 answer[0] = "bad"; asked.clear()
 out["bad"] = now("device") + [len(asked)]
+answer[0] = "phone"; place.SOON = 300
+def later(state):                                        # adb does not come to an end with it
+    work.plug(None, "phone: " + state); first = work.phone
+    end = time.time() + .6
+    while time.time() < end:
+        app.processEvents(); time.sleep(.01)
+    return [first, work.phone]
+out["stuck"], out["went on"] = later("authorizing"), later("device")
+work.phone = "look"; lost = []
+place.Work.run = lambda self, *a, **how: lost.append(how["done"])        # the watcher says nothing, then ends
+work.wait_for_phone(); end = time.time() + .6
+while time.time() < end:
+    app.processEvents(); time.sleep(.01)
+class Job: stopped = False
+out["silent"] = work.phone; work.phone = "look"; lost[0](Job); end = time.time() + .3
+while time.time() < end:
+    app.processEvents(); time.sleep(.01)
+out["ended"] = [work.phone, len(lost)]
 print(json.dumps(out))
 """)
         self.assertEqual(told, {"none": ["no", ["1"], "1"], "ask": ["ask", ["1"], "1"], "in": ["yes", ["2", "1"], "1"], "kept": ["2", "1"], "new": [1, 2], "out": ["no", ["1"], "1"],
-                                "quick": ["no", ["1"], "1"], "bad": ["blind", ["1"], "1", 3]})
+                                "quick": ["no", ["1"], "1"], "bad": ["blind", ["1"], "1", 3], "stuck": ["look", "ask"], "went on": ["yes", "yes"], "silent": "no", "ended": ["no", 2]})
 
 
     def test_another_match_with_more_or_fewer_fights(self):

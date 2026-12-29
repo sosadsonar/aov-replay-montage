@@ -133,21 +133,21 @@ def match_roster(preamble, header, actor_ids):
             continue
         encoded = name.encode("utf-8") + b"\0"
         marker = struct.pack(">I", len(encoded)) + encoded
-        candidates = set()
+        candidates = {}
         pos = preamble.find(marker, 8)
         while pos >= 0:
             actor = struct.unpack_from(">I", preamble, pos - 8)[0]
             if actor in actor_ids:
-                candidates.add(actor)
+                candidates.setdefault(actor, pos - 8)
             pos = preamble.find(marker, pos + len(marker))
         player = {k: item[k] for k in ("heroId", "skinId", "bCamp", "bPosOfCamp") if k in item}
         if len(candidates) == 1:
-            player["actor_id"] = candidates.pop()
+            (player["actor_id"], player["at"]), = candidates.items()     # at: where the record of this player begins in the message
         players.append(player)
     counts = Counter(p["actor_id"] for p in players if "actor_id" in p)
     for player in players:
         if "actor_id" in player and counts[player["actor_id"]] > 1:
-            del player["actor_id"]
+            del player["actor_id"], player["at"]
     return players
 
 

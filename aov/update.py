@@ -1,7 +1,7 @@
 """Prepare everything a new build of the game needs, from the phone, in one command.
 
     python -m aov.update                look at the phone and copy what changed over what is here
-    python -m aov.update --matches      only the recorded matches: seconds, and no root
+    python -m aov.update --matches      only the recorded matches: seconds
     python -m aov.update --keep-old     a new build gets a lab of its own and the old one stays
     python -m aov.update --all          also all models and the sound (about 7 GB), so that no scene needs the phone afterwards
     python -m aov.update --sound        also copy the sound files (1.7 GB; needed for the sound of a clip)
@@ -9,7 +9,8 @@
     python -m aov.update --play 60      seconds of the newest fitting match to run as a check (default 60, 0 = none)
     python -m aov.update --lab FOLDER   use this lab instead of choosing one
 
-The phone (USB debugging) is only read. Root is asked for only where adb alone may not read: parts of Resources/, and the library of a new build.
+The phone (USB debugging) is only read, without root. What it keeps closed (the library of a new build, most of Resources/) comes out of the installed app
+and, for what a hot patch changed since, from the game's own server: aov/core/installed.py.
 Everything stays in the lab (~/aov-lab, outside of the repository), and a second run copies only what changed. Matches play only
 with the build they were recorded on: after an update the old ones that were never played here cannot be played any more, those
 already played keep their record. --keep-old puts a new build into ~/aov-lab-<version> instead; use it with AOV_LAB=<folder>.
@@ -21,25 +22,25 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from aov import paths
-from aov.core import device
+from aov.core import device, installed
 from aov.replay import matches
 from aov.tables import pictures
 
-PACKAGE = "com.garena.game.kgvn"
-LIBRARY = f"/data/data/{PACKAGE}/files/Resources/{{code}}/arm64-v8a/libil2cpp.so"
-METADATA = f"{paths.GAME_FILES}/il2cpp/Metadata/global-metadata.dat"
 # Everything but these is data a battle or a table may ask for, 60 MB. Models are copied one by one when a scene needs them.
 SKIPPED = re.compile(r"assetbundle|languages_ab|Sound|Sound_DLC|ISPDiff|puffer_.*|EN_.*|.*\.(res|flist|manifest|ifs)|.*[Ll]ua.*|dlc_.*")
+FRESH = paths.LAB / "fresh"                              # what was unpacked from the app and has not found its place yet
 DERIVED = ("libil2cpp.image.bin", "libil2cpp.places.json", "global-metadata.restored.dat", "il2cpp-names.tsv")
 
 
 def held_sums(code, resources):
-    """MD5 of the library and metadata in this lab, if they came from this very build; both files are closed to adb, so nothing is asked of the phone."""
+    """MD5 of the library and metadata in this lab, if they came from this very build; then the app on the phone need not be opened."""
     state, files = paths.LAB / "build.json", (paths.NATIVE / "libil2cpp.so", paths.NATIVE / "global-metadata.dat")
     kept = json.loads(state.read_text()) if state.exists() else {}
     sums = [md5(f) for f in files]
@@ -49,23 +50,27 @@ def held_sums(code, resources):
 def on_phone():
     """What the phone has: version name and code, resource version, folders, MD5 of the library and its metadata.
 
-    Root only for a build that is not here yet."""
-    text = device.shell(f"dumpsys package {PACKAGE}").decode(errors="replace")
-    name, code = re.search(r"versionName=(\S+)", text)[1], re.search(r"versionCode=(\d+)", text)[1]
+    Those two are unpacked into FRESH when they are not here yet."""
+    text = device.shell(f"dumpsys package {installed.PACKAGE}").decode(errors="replace")
+    name, code = re.search(r"versionName=(\S+)", text), re.search(r"versionCode=(\d+)", text)
+    if not name or not code:
+        raise SystemExit("the game is not installed on this phone")
+    name, code = name[1], code[1]
     folders = {}
     for kind in ("Resources", "Extra"):
         # the folder used last: a new build may leave the old one behind
         folders[kind] = device.shell(f"ls -td {paths.GAME_FILES}/{kind}/*/ | head -1").decode().strip().rstrip("/").split("/")[-1]
-    library = LIBRARY.format(code=code)
     version = device.shell(f"cat {paths.GAME_FILES}/Resources/{folders['Resources']}/version.txt").decode().split("|")[0].strip()
     sums = held_sums(code, version) or None
     if not sums:
+        shutil.rmtree(FRESH, ignore_errors=True)
+        FRESH.mkdir(parents=True)
         try:
-            sums = [row.split()[0] for row in device.root(f"md5sum {library} {METADATA}").decode().splitlines()]
-        except OSError as exc:
-            raise SystemExit(f"This build of the game is new here. Its library lies where only root can read, and that failed: {exc}\n"
-                             "Nothing here was changed. Matches can be copied without root: python -m aov.update --matches") from exc
-    return dict(name=name, code=code, resources=version, folders=folders, library=library, md5=sums)
+            sums = installed.code(FRESH)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"This build of the game is new here, and its code could not be taken out of the app on the phone: {exc}\n"
+                             "Nothing here was changed. Matches can still be copied: python -m aov.update --matches") from exc
+    return dict(name=name, code=code, resources=version, folders=folders, md5=sums)
 
 
 def md5(path):
@@ -111,26 +116,39 @@ def fetch(phone, sound, everything=False):
     library, metadata = paths.NATIVE / "libil2cpp.so", paths.NATIVE / "global-metadata.dat"
     new = [md5(library), md5(metadata)] != phone["md5"]
     if new:
-        for source, target, digest in zip((phone["library"], METADATA), (library, metadata), phone["md5"]):
+        for target, digest in zip((library, metadata), phone["md5"]):
             if md5(target) == digest:
                 continue
-            device.pull(source, target)
-            if md5(target) != digest:
-                raise OSError(f"{target.name} differs from the phone")
+            fresh = Path(phone["fresh"]) / target.name
+            if md5(fresh) != digest:
+                raise OSError(f"{target.name} is not the one that was unpacked")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(fresh, target.with_suffix(".part"))
+            target.with_suffix(".part").replace(target)
     resources, extra = f"Resources/{phone['folders']['Resources']}", f"Extra/{phone['folders']['Extra']}"
     follow(phone["folders"])
-    names = [f"{folder}/{n}" for folder in (resources, extra)
-             for n in device.shell(f"ls {paths.GAME_FILES}/{folder}").decode().split() if not SKIPPED.fullmatch(n)]
-    changed = device.sync(paths.GAME_FILES, paths.INPUT / "battle-data", names)
-    models = device.sync(paths.GAME_FILES, paths.BUNDLES, [resources, extra], held_only=True) if paths.BUNDLES.is_dir() else []
+    stores = {"assetbundle": paths.BUNDLES, "Sound": paths.SOUND / "phone"}
+
+    def place(name):
+        """Where a file of Resources belongs. Its models come whole (200 MB): a scene cannot ask the phone for them later."""
+        top = name.split("/")[0]
+        store = stores.get(top) or (None if SKIPPED.fullmatch(top) else paths.INPUT / "battle-data")
+        return store and store / resources / name
+    held = {str(p.relative_to(store / resources).as_posix()) for store in (paths.INPUT / "battle-data", *stores.values()) for p in (store / resources).rglob("*") if p.is_file()}
+    with tempfile.TemporaryDirectory(dir=paths.LAB) as work:
+        written = installed.resources(resources, place, held, work)
+    names = [f"{resources}/filelist.json"] + [f"{extra}/{n}" for n in device.shell(f"ls {paths.GAME_FILES}/{extra}").decode().split() if not SKIPPED.fullmatch(n)]
+    models = [n for n in written if n.split("/")[0] in stores]
+    changed = [n for n in written if n.split("/")[0] not in stores] + device.sync(paths.GAME_FILES, paths.INPUT / "battle-data", names)
+    models += device.sync(paths.GAME_FILES, paths.BUNDLES, [extra], held_only=True) if (paths.BUNDLES / extra).is_dir() else []
     if everything:
-        models += device.sync(paths.GAME_FILES, paths.BUNDLES, [f"{resources}/assetbundle", f"{extra}/assetbundle"])
+        models += device.sync(paths.GAME_FILES, paths.BUNDLES, [f"{extra}/assetbundle"])
     replays = copy_matches()
     pictures.fetch()
     print(f"library {'copied' if new else 'unchanged'}, battle data {len(changed)} files, models {len(models)}, "
           f"replay files {len(replays)}")
     if sound or everything:
-        found = device.sync(paths.GAME_FILES, paths.SOUND / "phone", [f"{resources}/Sound", f"{extra}/Sound_DLC"])
+        found = device.sync(paths.GAME_FILES, paths.SOUND / "phone", [f"{extra}/Sound_DLC"])
         print("sound", len(found), "files")
     return new, bool(changed or models)
 
@@ -294,7 +312,7 @@ def main():
         print(f"phone: game {phone['name']} ({phone['code']}), resources {phone['resources']} -> {lab}")
         here = lab / "build.json"
         kept = json.loads(here.read_text()) if here.exists() else {}
-        here.write_text(json.dumps(dict(phone, new=kept.get("new", False), data=kept.get("data", False)), indent=1))
+        here.write_text(json.dumps(dict(phone, fresh=str(FRESH), new=kept.get("new", False), data=kept.get("data", False)), indent=1))
         stages.insert(0, "fetch")
     # the folders of paths.py are read at import, so each stage starts after the files of the one before are there
     options = ["--play", str(args.play)] + ["--sound"] * args.sound + ["--all"] * args.all
@@ -303,6 +321,7 @@ def main():
                              env=dict(os.environ, AOV_LAB=str(lab)))
         if run.returncode:
             raise SystemExit(f"stopped in stage {stage}: the message above names what this build has differently")
+        shutil.rmtree(FRESH, ignore_errors=True)
     print(f"ready. Use it with: AOV_LAB={lab}")
 
 

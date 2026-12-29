@@ -1,4 +1,4 @@
-# The tests, on Linux only. A change of the docs alone starts nothing.
+# The tests: all of them on Linux, on Windows those of what is different there. A change of the docs alone starts nothing.
 name: test
 on:
   push:
@@ -34,3 +34,18 @@ jobs:
           AOV_SKILL: ${{ github.workspace }}/skill-builder
           LIBGL_ALWAYS_SOFTWARE: "1"
           QT_QPA_PLATFORM: offscreen
+  windows:
+    if: github.repository == 'sosadsonar/aov-replay-montage'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - shell: bash
+        env: { PYTHONUTF8: "1" }
+        run: |
+          export PATH="$(cygpath -u "$ANDROID_HOME")/platform-tools:$PATH"
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+          .venv/Scripts/python.exe -m unittest -v tests.test_windows tests.test_installed tests.test_studio_keys tests.test_studio_window.WindowTests.test_settings_stand_in_straight_columns

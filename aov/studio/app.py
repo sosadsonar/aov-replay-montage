@@ -20,10 +20,10 @@ from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtQuickControls2 import QQuickStyle
 
-from aov.core import machine
+from aov.studio.ahead import Ahead
 from aov.studio.art import Art
 from aov.studio.bench import Bench
-from aov.studio.frame import Frame
+from aov.studio.frame import Frame, Sheet
 from aov.studio.takes import Path_, Plan, Setup, Takes
 from aov.studio.work import Work
 
@@ -42,6 +42,7 @@ def window(film=None, threads=4, start=True):
     qmlRegisterType(Path_, "Studio", 1, 0, "CameraPath")
     qmlRegisterType(Plan, "Studio", 1, 0, "CameraPlan")
     qmlRegisterType(Setup, "Studio", 1, 0, "CameraSetup")
+    qmlRegisterType(Ahead, "Studio", 1, 0, "Ahead")
     engine = QQmlApplicationEngine()
     bench, work = Bench(threads), Work()
     work.takes = takes = Takes(work)
@@ -49,7 +50,8 @@ def window(film=None, threads=4, start=True):
     bench.dressed.connect(lambda: work.dress())
     work.coloured.connect(takes.looked)                  # paths and small maps are painted in Python
     engine.addImageProvider("art", Art())
-    bare = os.environ.get(BARE) == "1" and QGuiApplication.platformName().startswith("wayland")
+    windows = QGuiApplication.platformName() == "windows"
+    bare = windows or os.environ.get(BARE) == "1" and QGuiApplication.platformName().startswith("wayland")
     engine.setInitialProperties({"bare": bare, "work": work, "bench": bench, "takes": takes, "terms": json.loads((Path(__file__).with_name("ui") / "names.json").read_text(encoding="utf-8"))})
     engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("ui") / "Main.qml")))
     work.setParent(engine)                               # the window goes first when all of it ends
@@ -58,7 +60,7 @@ def window(film=None, threads=4, start=True):
     if not engine.rootObjects():
         raise SystemExit("the window could not be made")
     if bare:
-        engine.frame = Frame(engine.rootObjects()[0], engine)
+        engine.frame = (Sheet if windows else Frame)(engine.rootObjects()[0], engine)
     if start:
         work.start()
     if film:
@@ -71,7 +73,6 @@ def main():
     parser.add_argument("film", type=Path, nargs="?")
     parser.add_argument("--threads", type=int, default=4, help="pictures made at a time")
     args = parser.parse_args()
-    machine.silent()
     QQuickStyle.setStyle("Basic")
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("AoV Montage")

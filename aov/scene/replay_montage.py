@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from aov.scene import evolved
+from aov.scene import evolved, flowborn
 from aov.scene.death_pose import CORPSE_SECONDS, bake_collapse
 from aov.core.game_assets import shared_store
 from aov.replay.replay_motion import TICK
@@ -163,7 +163,7 @@ def add_actor(scene, store, player, dictionary, states, facing, position, times,
     checkpoint = {key: len(items) for key, items in scene.data.items() if isinstance(items, list)}
     binary_length = len(scene.bin)
     try:
-        rig = hero_rig(store, player["heroId"], player["skinId"], dictionary, lod, player.get("evolved", (0, ())))
+        rig = hero_rig(store, player["heroId"], player["skinId"], dictionary, lod, player.get("evolved", (0, ())), player.get("wear"))
         rig.add_to_scene(scene, facing_node)
     except (ValueError, OSError, KeyError, NotImplementedError, IndexError) as exc:
         for table, length in checkpoint.items():
@@ -355,6 +355,8 @@ def build_game_files(args):
         p["hero_name"] = catalog.get(str(p["heroId"]), {}).get("name") or f"Hero {p['heroId']}"
         if (p["heroId"], p["skinId"]) in evolved.table():
             p["evolved"] = evolved.worn(replay).get(p["actor_id"], (0, ()))
+        if p["heroId"] in flowborn.HEROES:
+            p["wear"] = flowborn.of_player(replay[:offset], p["at"])
     anchor = next((i for i, p in enumerate(roster) if p["heroId"] == args.focus_hero), None)
     if anchor is None and args.focus_hero is not None:
         raise ValueError("--focus-hero must exist in the replay roster")

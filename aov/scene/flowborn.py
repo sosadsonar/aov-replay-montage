@@ -1,17 +1,63 @@
 """Flowborn's body. This hero has no prefab: the player puts it together, so the game keeps heads, hair, clothes and weapons
-apart (assetbundle/dimension) and joins them on one skeleton. FlowbornRig does the same with the clothes everyone starts with.
+apart (assetbundle/dimension) and joins them on one skeleton. FlowbornRig does the same with what the player wore, which the replay says (worn).
 """
+import itertools
 import re
+import struct
 import types
 
 from aov.scene import hero_model as hm
 
 HEROES = {581: ("Tank01", "12"), 582: ("Mage01", "14"), 584: ("Marksman01", "13")}        # hero: (clips, weapon)
-PARTS = ("Onesie_A0001", "Head_A0000", "Hair_A0000")
-HAND = "Root/Slot_Hand_R"
+STARTER = 50_000_001, 20_000_000, 10_000_000             # clothes, head and hair everyone starts with; a part is written as in worn(), here without the sex
+KINDS = {1: "Hair", 2: "Head", 3: "Upperbody", 4: "Lowerbody", 5: "Onesie", 6: "Headgear", 8: "Mask", 9: "Backgear", 11: "Bracelet", 16: "Facemodel"}
+MALE, FEMALE = 1, 2
+HAND, BACK = "Root/Slot_Hand_R", "Root/Slot_Backgear_B"
 # The bundles of the parts do not tell how their objects are laid out; those of any other hero do.
 TEACHERS = ("assetbundle/battle/hero/528_damo_battle_base_low.assetbundle",
             "assetbundle/battle/hero/528_damo_battle_base_low_raw_h.assetbundle")
+
+
+def worn(message):
+    """[(place in the message, (MALE or FEMALE, the parts worn))] of the ten players in their order, out of the message that opens a replay.
+
+    The message is long and its grammar the game's, so what is looked for is the one shape that nothing else in it has: an empty name, the number of an outfit,
+    a count and as many pairs of place and part, two more numbers, the sex, the colour of the skin, a number and an address. A part is written
+    place * 10,000,000 + sex * 1,000,000 + number. Every player has this, whatever hero they play; no parts at all means those of the start."""
+    found, at = [], 0
+    while (at := message.find(b"\0\0\0\1\0", at) + 1) > 0:
+        try:
+            outfit, count = struct.unpack_from(">II", message, at + 4)
+            if outfit > 99_999 or count > 24:
+                continue
+            here = at + 12 + 8 * count
+            parts = [struct.unpack_from(">II", message, at + 12 + 8 * k)[1] for k in range(count)]
+            upper, face, sex, colour, _, long = struct.unpack_from(">IIBBII", message, here)
+        except struct.error:
+            continue
+        address = message[here + 18:here + 18 + long] if 1 <= long <= 400 else b""
+        if upper > 99_999 or face > 99_999 or sex not in (MALE, FEMALE) or colour > 20 or address[-1:] != b"\0" or not all(32 < c < 127 for c in address[:-1]):
+            continue
+        if all(p // 10_000_000 in KINDS and p // 1_000_000 % 10 == sex for p in parts):
+            found.append((at, (sex, tuple(parts))))
+    return found
+
+
+def of_player(message, at):
+    """What the player wears whose record begins at this place of the message; the female starter when it does not say."""
+    return next((wear for place, wear in worn(message) if place > at), (FEMALE, ()))
+
+
+def dressing(wear):
+    """All parts of a body. The replay lists everything but what goes without saying: those of the start, and a head when nothing covers it."""
+    sex, parts = wear
+    parts = list(parts) or [p + sex * 1_000_000 for p in STARTER]
+    kinds = {p // 10_000_000 for p in parts}
+    if not kinds & {2, 6}:
+        parts.append(20_000_000 + sex * 1_000_000)
+    if not kinds & {3, 4, 5}:
+        parts.append(50_000_001 + sex * 1_000_000)
+    return parts
 
 
 class Joint:
@@ -46,11 +92,13 @@ class Joint:
 
 
 class FlowbornRig(hm.HeroRig):
-    def __init__(self, store, hero_id, skin_id, dictionary, lod=1, female=True):
+    def __init__(self, store, hero_id, skin_id, dictionary, lod=1, wear=(FEMALE, ())):
+        """wear: the sex and the parts of one player, as worn() reads them."""
         self.hero_id, self.skin_id = hero_id, skin_id
         self.clip_set, weapon = HEROES[hero_id]
-        sex, word, number = ("F", "female", 102) if female else ("M", "male", 101)
-        level = min(max(lod, 1), 2)
+        male = wear[0] == MALE
+        sex, number = ("M", 101) if male else ("F", 102)
+        level = min(max(lod, 1), 3)
         self.info, self.actions = {}, {}
         try:
             _, self.info = hm.actor_info(store, hero_id, dictionary)
@@ -59,13 +107,29 @@ class FlowbornRig(hm.HeroRig):
             pass
         for bundle in TEACHERS:
             store.bundle(bundle)
-        low = "_low" if level == 2 else ""
-        self.bundle = f"assetbundle/dimension/hero/{word}_hero_battle{low}.assetbundle"
-        self.prefab = f"Prefab_{sex}_P0000_{PARTS[0]}_Lod{level}"
-        self.parts = [self._part(store, self.bundle, f"Prefab_{sex}_P0000_{part}_Lod{level}") for part in PARTS]
+        self.parts, self.bundle, self.prefab, self.stand_in = [], None, None, None
+        for part in dressing(wear):
+            problem = None
+            for detail in dict.fromkeys((level, 2, 3, 1)):       # a few parts cannot be read at one of their details
+                try:
+                    bundle, prefab = self._find(store, part, "male" if male else "female", detail)
+                    self.parts.append(self._part(store, bundle, prefab))
+                except (ValueError, FileNotFoundError) as exc:
+                    problem = problem or exc
+                    continue
+                self.bundle, self.prefab = self.bundle or bundle, self.prefab or prefab
+                break
+            else:
+                if part % 1_000_000:                     # what goes without saying may be missing: bare wrists
+                    self.stand_in = f"without {KINDS[part // 10_000_000]} {part}: {problem}"
+        if not self.parts:
+            raise ValueError(self.stand_in or "no part of this body is in this install")
         self.root_transform = Joint(self.prefab, self.parts[0][1])
         for _, transform in self.parts:
-            self.root_transform.join(transform)
+            if "_Backgear_" in (name := transform.m_GameObject.read().m_Name):       # wings and flags have bones of their own
+                self._hang(BACK, name, transform)
+            else:
+                self.root_transform.join(transform)
         self.skeleton_source = "parts"
         self.paths = self._transform_paths()
         self.index = self.parts[0][0]
@@ -86,6 +150,28 @@ class FlowbornRig(hm.HeroRig):
         if "Idle" not in self.clips:
             raise ValueError(f"no Idle clip of {self.clip_set} among {sorted(found)[:12]}")
 
+    def _hang(self, slot, name, transform):
+        self.root_transform.at(slot).m_Children.append(joint := Joint(name, transform))
+        joint.join(transform)
+
+    @staticmethod
+    def _find(store, part, word, level):
+        """(bundle, prefab) of a part: a bundle of its own, else the one with the clothes of the start. What fits both sexes exists once, with either's letter
+        and number."""
+        low = "_low" if level == 3 else ""
+        other = part + (1_000_000 if part // 1_000_000 % 10 == MALE else -1_000_000)
+        own, twin = (f"assetbundle/dimension/part/part_{p}_battle{low}.assetbundle" for p in (part, other))
+        name = rf"Prefab_[MF]_P0000_{KINDS[part // 10_000_000]}_[A-Z]{part % 10_000:04d}_Lod{level}"
+        for bundle in (own, f"assetbundle/dimension/hero/{word}_hero_battle{low}.assetbundle", *([twin] if part // 10_000_000 in (6, 8, 9) else [])):
+            try:
+                env, _ = store.bundle(bundle)
+            except FileNotFoundError:
+                continue
+            for obj in env.objects:
+                if obj.type.name == "GameObject" and re.fullmatch(name, found := str(obj.peek_name())):
+                    return bundle, found
+        raise FileNotFoundError(f"{name} is in no bundle here")
+
     @staticmethod
     def _part(store, bundle, prefab):
         env, _ = store.bundle(bundle)
@@ -94,16 +180,14 @@ class FlowbornRig(hm.HeroRig):
 
     def _add_weapon(self, store, sex, number, weapon, level):
         """The weapon in the right hand; without one of that sex the other's, without any none."""
-        for s, n in ((sex, number), (sex, 203 - number), ("F", 101), ("M", 101)):
+        for s, n, detail in itertools.product((sex, "F", "M"), (number, 203 - number), dict.fromkeys((level, 2, 3, 1))):
             for low in ("", "_low"):
                 try:
                     part = self._part(store, f"assetbundle/dimension/weapon/{n}{weapon}0000_battle{low}.assetbundle",
-                                      f"Prefab_{s}_P0000_Weapon{weapon}_A0000_Lod{level}")
+                                      f"Prefab_{s}_P0000_Weapon{weapon}_A0000_Lod{detail}")
                 except (ValueError, FileNotFoundError):
                     continue
-                hand = self.root_transform.at(HAND)
-                hand.m_Children.append(joint := Joint(part[1].m_GameObject.read().m_Name, part[1]))
-                joint.join(part[1])
+                self._hang(HAND, part[1].m_GameObject.read().m_Name, part[1])
                 self.parts.append(part)
                 return
 

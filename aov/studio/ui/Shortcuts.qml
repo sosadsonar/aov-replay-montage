@@ -9,6 +9,7 @@ FocusScope {
     property int high: 400
     property string asking: ""                              // what waits for a key
     property string told: ""
+    readonly property int wide: 164                         // of every key, whatever stands on it: "Ctrl+Shift+Z, Ctrl+Y" is the longest at the start
     readonly property var lines: ["all", "shots", "edit", "build"].reduce((all, where) => [...all, { head: where }, ...keys.rows.filter((r) => r.where === where)], [])
     signal leave()
     implicitHeight: page.implicitHeight
@@ -48,12 +49,12 @@ FocusScope {
                     id: chip
                     objectName: line.one.what ? "key_" + line.one.what : ""
                     visible: !line.one.head; anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
-                    width: Math.max(44, named.implicitWidth + 20); height: 26; hoverEnabled: true; focusPolicy: Qt.TabFocus
+                    width: board.wide; height: 26; padding: 0; leftPadding: 8; rightPadding: 8; hoverEnabled: true; focusPolicy: Qt.TabFocus
                     Accessible.name: named.text
                     onClicked: board.ask(line.one.what)
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     background: Rectangle { radius: 4; color: chip.hovered ? Look.hover : Look.room; border.color: line.waits || chip.visualFocus ? Look.accent : Look.edge }
-                    contentItem: Txt { id: named; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; color: line.waits ? Look.accent : Look.text
+                    contentItem: Txt { id: named; objectName: "named"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; elide: Text.ElideRight; color: line.waits ? Look.accent : Look.text
                         text: line.waits ? Look.t("settings.keys_press") : (line.one.keys || []).join(Look.t("common.comma")) }
                 }
             }

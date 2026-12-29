@@ -16,7 +16,7 @@ import time
 from PySide6.QtCore import Property, QObject, QProcess, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
-from aov import paths
+from aov import __version__, paths
 from aov.core import machine, words
 from aov.replay.fights import FORMAT, heat
 from aov.scene.clip_rows import bodiless, outdated
@@ -35,7 +35,9 @@ STEP = re.compile(r"^== (.+)$")                         # of aov.update
 PLUGGED = re.compile(r"^phone: (.+)$")
 PHONE = {"device": "yes", "none": "no", "unauthorized": "ask", "authorizing": "look", "connecting": "look"}     # adb's words; any other: "blind"
 VIDEOS = ".mp4", ".mov", ".mkv", ".webm"
+LICENCE = "https://github.com/sosadsonar/aov-replay-montage/blob/main/LICENSE"
 AGAIN, TRIES = 4000, 3                                   # ms between, and how often a phone is asked that has just started
+SOON = 10000                                             # ms after which a phone that is still being looked for is not there, or waits to be allowed
 
 
 def read(file, other):
@@ -170,9 +172,9 @@ class Work(QObject):
         self.jobs, self.rows, self.phone, self.told, self._match, self._films = [], [], "look", {}, "", []
         self.vain = set()                                # scenes that were built since the film was opened
         self.kept_old, self.anew = set(), set()          # clips that stay as an older version made them, for what was rendered from them; those that shall be made again all the same
-        self.tries, self.asked_phone = 0, False          # asked_phone: its list is known
+        self.tries, self.asked_phone, self.looks = 0, False, 0       # asked_phone: its list is known
         self.found, self.doing = [], ""                  # the programs that are needed (aov.core.tools); what aov.update is at
-        self.lacks = {"files": [], "root": False}        # files of the game without which no replay can be played (aov.replay.matches)
+        self.lacks = {"files": [], "phone": False}       # files of the game without which no replay can be played (aov.replay.matches)
         self._chosen, self._fight, self.film, self.takes, self.bench = [], 0, None, None, None
         self.shots, self.laid, self.asked, self.output, self.told_of, self.begun = [], False, False, "", "", 0
         self.watch = QTimer(self, interval=1500, timeout=self.count)
@@ -183,8 +185,25 @@ class Work(QObject):
     def start(self):
         """Looks for matches and waits for a phone; apart from __init__, so that tests can do without."""
         self.look()
-        self.run("watch", "phone", ["aov.core.device"], heavy=False, line=self.plug)
+        self.wait_for_phone()
         self.look_for_tools()
+
+    def wait_for_phone(self):
+        def ended(job):                                  # it never does by itself; if it does, "looking" would stand there for ever
+            if not job.stopped:
+                self.plug(job, "phone: none")
+                QTimer.singleShot(AGAIN, self, self.wait_for_phone)
+        self.run("watch", "phone", ["aov.core.device"], heavy=False, line=self.plug, done=ended)
+        self.look_no_longer("no")
+
+    def look_no_longer(self, then):
+        self.looks += 1
+
+        def end(turn=self.looks):
+            if turn == self.looks and self.phone == "look":
+                self.phone = then
+                self.listed.emit()
+        QTimer.singleShot(SOON, self, end)
 
     def keep(self):
         write(HOME / "state.json", self.kept)
@@ -236,6 +255,10 @@ class Work(QObject):
     def show_folder(self, which):
         folder = {"films": FILMS, "lab": paths.LAB}[which]
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder if folder.exists() else folder.parent)))
+
+    @Slot()
+    def show_licence(self):
+        QDesktopServices.openUrl(QUrl(LICENCE))
 
     @Slot(str)
     def tell(self, text=""):
@@ -315,10 +338,10 @@ class Work(QObject):
 
     @Slot()
     def fetch_game(self):
-        """The files of the game: from the rooted phone, or only prepared when they are here already."""
+        """The files of the game: from the phone, or only prepared when they are here already."""
         if self.busy("game"):
             return
-        words = ["aov.update", "--sound"] if self.lacks["root"] else ["aov.update", "--no-phone"]
+        words = ["aov.update", "--sound"] if self.lacks["phone"] else ["aov.update", "--no-phone"]
 
         def line(job, text):
             if found := STEP.match(text):
@@ -351,6 +374,7 @@ class Work(QObject):
         if not (found := PLUGGED.match(text)):
             return
         self.phone, self.tries, self.asked_phone = PHONE.get(found[1], "blind"), 0, False
+        self.look_no_longer("ask")
         for job in [j for j in self.jobs if j.kind == "list" and j.name == "phone"]:
             job.stop()                                   # it asked the phone that was there before
         if self.phone == "yes":
@@ -1109,6 +1133,7 @@ class Work(QObject):
     keys = Property(QObject, lambda self: self.keys_, constant=True)
     in_lane = Property("QVariantMap", lambda self: {**self.LANE, **self.kept.get("lane", {})}, notify=steered)
     hovering = Property(bool, lambda self: self.kept.get("hovering", True), set_hovering, notify=steered)      # the mouse over a card plays it
+    version = Property(str, lambda self: __version__, constant=True)
     lab = Property(str, lambda self: str(paths.LAB).replace(str(Path.home()), "~"), constant=True)
     tongues = Property("QVariantList", lambda self: words.languages(), constant=True)
     step = Property(str, lambda self: self._step, notify=steered)
@@ -1122,7 +1147,7 @@ class Work(QObject):
     getting = Property("QVariantMap", lambda self: {j.name: j.share for j in self.jobs if j.kind == "get"}, notify=worked)
     preparing = Property(bool, lambda self: bool(self.busy("game")), notify=worked)
     preparing_step = Property(str, lambda self: self.doing, notify=worked)
-    needs_root = Property(bool, lambda self: self.lacks["root"], notify=listed)
+    needs_phone = Property(bool, lambda self: self.lacks["phone"], notify=listed)
     phone_state = Property(str, lambda self: self.phone, notify=listed)
     phone_new = Property(int, lambda self: sum(not r["here"] for r in self.rows) if self.asked_phone else -1, notify=listed)      # -1: not known yet
     peeking = Property(bool, lambda self: any(j.kind == "list" and j.name == "phone" and not j.stopped for j in self.jobs), notify=worked)

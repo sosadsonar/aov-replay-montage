@@ -1,8 +1,8 @@
 """Locate and cache read-only copies of AoV game files.
 
-Game data lives under /sdcard/Android/data/com.garena.game.kgvn/files, which this
-device only exposes to root. AssetStore keeps a local mirror with the same
-relative layout (for example input/bundles/Extra/2022.V3/assetbundle/...). When
+Game data lives under /sdcard/Android/data/com.garena.game.kgvn/files. adb may read
+Extra there; Resources is closed to it and comes whole with aov.update (installed.py).
+AssetStore keeps a local mirror with the same relative layout (for example input/bundles/Extra/2022.V3/assetbundle/...). When
 a file is missing locally and a game root is configured, it is copied once
 (device.py: su on the phone, adb from a PC). The game files are never modified.
 """

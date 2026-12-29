@@ -612,12 +612,13 @@ def skeleton(path):
 # --------------------------------------------------------------------------
 # Hero rig
 
-def load(store, hero_id, skin_id, dictionary, lod=3, level=(0, ())):
+def load(store, hero_id, skin_id, dictionary, lod=3, level=(0, ()), wear=None):
     """The body of a hero in a skin. A skin this install lacks or cannot read wears the hero's own look instead;
-    rig.stand_in then says why, otherwise it is None. level: of a skin that evolves, as evolved.worn gives it."""
-    from aov.scene.flowborn import HEROES, FlowbornRig
+    rig.stand_in then says why, otherwise it is None. level: of a skin that evolves, as evolved.worn gives it.
+    wear: sex and clothes of a Flowborn, as flowborn.worn gives them."""
+    from aov.scene.flowborn import FEMALE, HEROES, FlowbornRig
     if hero_id in HEROES:
-        return FlowbornRig(store, hero_id, skin_id, dictionary, lod)
+        return FlowbornRig(store, hero_id, skin_id, dictionary, lod, wear or (FEMALE, ()))
     _, info = actor_info(store, hero_id, dictionary)
     first = next((PurePosixPath(p).name for p in info.get("ArtPrefabLOD") or [] if p), "")
     owner = re.match(r"\d{3}", first)

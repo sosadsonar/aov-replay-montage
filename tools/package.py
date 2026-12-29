@@ -3,8 +3,8 @@
     python tools/package.py --skill ../skill-builder [--version 0.1.0] [--out dist]
 
 Linux: an AppImage. Windows: an installer that needs no administrator (Inno Setup has to be there). macOS: a .dmg for Apple chips, without a signature of
-Apple. The app starts its commands with "python -m aov...", so a whole Python is packed and nothing is frozen into one program. Needs uv, git and the
-internet. No file of the game gets in: only what git tracks is copied. tools/smoke.py tries the result before it is wrapped.
+Apple. The app starts its commands with "python -m aov...", so a whole Python is packed and nothing is frozen into one program. Needs uv, git, a
+C++ compiler and the internet. No file of the game gets in: only what git tracks is copied. tools/smoke.py tries the result before it is wrapped.
 """
 import argparse
 import gzip
@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parent.parent
 SYSTEM = platform.system()
 PYTHON = "3.14"
 APP = ("aov", "blender", "unreal", "locales")
+VERSION = re.search(r'__version__ = "(.+?)"', (REPO / "aov/__init__.py").read_text(encoding="utf-8"))[1]
 SKILL = ("scripts/keyframes.py", "scripts/keyframe_render.py", "scripts/camera_moves.py", "camera-movements/moves.json", "keyframes/techniques.json")
 FFMPEG = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"      # GPL builds with x264, the same version for every system
 SUMS = {"Linux": ("linux-x64", "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa", "25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067"),
@@ -35,7 +36,11 @@ LEFT_OUT = ("PySide6/Qt/lib/*WebEngine*", "PySide6/Qt/lib/*Pdf*", "PySide6/Qt/li
             "PySide6/resources", "PySide6/translations", "PySide6/examples", "PySide6/glue", "PySide6/doc", "numpy/*/tests", "scipy/*/tests", "scipy/*/*/tests", "fmod_toolkit/libfmod")
 NOTICE = """AoV Montage {version}
 
+Free software under the GNU General Public License, version 3 or later: LICENSE.txt. Its source: https://github.com/sosadsonar/aov-replay-montage
+
 This package holds, besides the app itself:
+- the decoder of ooz (GPL-3.0-or-later), built from app/aov/native/ooz, where its source and what was changed lie; https://github.com/powzix/ooz
+- Unicorn Engine (GPL-2.0): https://github.com/unicorn-engine/unicorn
 - Python (PSF licence) and the libraries of requirements.txt; the licence of each lies in its *.dist-info folder
 - Qt for Python (LGPL-3.0), as separate files that can be replaced: https://code.qt.io/cgit/pyside/pyside-setup.git
 - FFmpeg 6.1.1 with x264 (GPL-3.0), run as a program of its own. Built by {ffmpeg}
@@ -197,18 +202,22 @@ def tried(target, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--skill", type=Path, required=True, help="a checkout of github.com/sosadsonar/skill-builder")
-    parser.add_argument("--version", default="dev")
+    parser.add_argument("--version", default=VERSION)
     parser.add_argument("--out", type=Path, default=REPO / "dist")
     parser.add_argument("--try", dest="attempt", action="store_true", help="install the result on this computer and run it (GitHub does)")
     args = parser.parse_args()
     if not re.fullmatch(r"[\w.-]+", args.version):
         raise SystemExit("a version has letters, digits, dots and dashes only")
+    if args.version != VERSION and not args.version.startswith("dev"):
+        raise SystemExit(f"aov/__init__.py says {VERSION}, not {args.version}")
     out = args.out.resolve()
     work, tree = out / "work", out / "work/tree"
     shutil.rmtree(work, ignore_errors=True)
     tree.mkdir(parents=True)
     program = python(tree / "python", work)
     copy_app(tree / "app", args.skill.resolve())
+    run(program, "-c", "from aov.core import ooz; print(ooz.build(ooz.SOURCE / ooz.NAME))", cwd=work)      # with the C++ compiler of this computer
+    shutil.copy(REPO / "LICENSE", tree / "LICENSE.txt")
     (tree / "NOTICE.txt").write_text(NOTICE.format(version=args.version, ffmpeg=FFMPEG.partition("/releases")[0]), encoding="utf-8")
     run(program, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", tree / "app")
     run(program, "-X", "utf8", REPO / "tools/smoke.py", "--picture", out / f"smoke-{SYSTEM.lower()}.png", cwd=work)

@@ -44,8 +44,20 @@ cửa sổ và các lệnh. GitHub chạy cả hai (`.github/workflows/build.yml
 | Khi nào | Chạy gì |
 | --- | --- |
 | push hoặc pull request có sửa ngoài docs | test, trên Linux |
-| tag như `v0.1.0` | Linux, Windows và macOS, rồi tạo bản phát hành kèm file |
+| tag như `v0.1.0` | Linux, Windows và macOS, rồi tạo bản phát hành kèm file và phần ghi chú trong [CHANGELOG](../CHANGELOG.md) |
 | Actions > build > Run workflow | các hệ điều hành bạn chọn; file tự xóa sau 3 ngày |
+
+GitHub có ít máy Mac, đôi khi không còn máy nào. Bản phát hành không chờ: nó ra trước với Linux và Windows, sau đó bấm **Re-run failed jobs** ở chính lần chạy đó để thêm file `.dmg`.
+
+Muốn tự build, hãy làm trên đúng hệ điều hành cần dùng. Cần có `git`, [uv](https://docs.astral.sh/uv/), trình biên dịch C++ (macOS: `xcode-select --install`; Windows: MinGW, thêm Inno Setup) và mạng:
+
+```sh
+git clone https://github.com/sosadsonar/aov-replay-montage && cd aov-replay-montage
+git clone https://github.com/sosadsonar/skill-builder ../skill-builder       # các script keyframe
+uv run --no-project --python 3.14 python tools/package.py --skill ../skill-builder
+```
+
+File nằm trong `dist/`. Ra phiên bản mới: tăng `__version__` trong `aov/__init__.py`, viết phần của nó trong CHANGELOG, rồi gắn tag.
 
 File của game không bao giờ nằm trong gói. Game cập nhật thì người chơi chép lại từ điện thoại của mình; chỉ cần gói mới khi code phải sửa.
 
@@ -81,12 +93,16 @@ Chi tiết (tiếng Anh): [NATIVE_VM](NATIVE_VM.md) (chạy code game), [MONTAGE
 
 | Thứ | Ở đâu trên điện thoại | Vào `lab/input` |
 | --- | --- | --- |
-| `libil2cpp.so` | `/data/data/com.garena.game.kgvn/files/Resources/<versionCode>/arm64-v8a/` | `native/` |
-| `global-metadata.dat` | `<files>/il2cpp/Metadata/` | `native/` |
+| `libil2cpp.so`, `global-metadata.dat` | trong app đã cài: `lib/arm64-v8a/libResources.so` | `native/` |
 | bảng, chiêu, AI, bản thiết kế map (61 MB) | `<files>/Resources/<bản>/` và `<files>/Extra/2022.V3/` | `battle-data/` |
-| model, hiệu ứng (4,5 GB, chép từng file khi cần) | `.../assetbundle/` của hai thư mục trên | `bundles/` |
+| model, hiệu ứng (200 MB của Resources chép một lần; 4,5 GB của Extra chép từng file khi cần) | `.../assetbundle/` của hai thư mục trên | `bundles/` |
 | âm thanh (1,66 GB, `--sound`) | `Resources/<bản>/Sound`, `Extra/2022.V3/Sound_DLC` | `sound/phone/` |
 | trận đã lưu | `<files>/RecentRecords/` | `RecentRecords/` |
+
+**Không cần root.** adb đọc được `Extra` và các trận, nhưng không vào được các thư mục trong `Resources`. `core/installed.py` lấy chúng từ app đã cài: `adb pull` các phần của app, bên trong
+là kho 7z nén bằng Oodle (`assets/game_resources.png` là một kho như vậy), giải nén bằng `aov/native/ooz`. Những gì bản vá đã đổi nằm trong một file `.ifs` trên máy chủ của game, là kho MPQ bắt đầu bằng
+`nifs`. Mục lục của nó, có MD5 của từng file, đọc được trên điện thoại, nên chỉ tải đúng các file đã đổi bằng HTTP range. Đo với 1.64.1.15 từ thư mục trống: 3.207 file, 143 file lấy từ
+máy chủ, tất cả đúng MD5 trong mục lục.
 
 `<files>` là `/sdcard/Android/data/com.garena.game.kgvn/files`. Trong `lab/input` giữ nguyên cây thư mục của game. Tên `<bản>` do `aov/paths.py` tự
 nhận từ thư mục đã chép, đừng viết cứng `1.64.1` trong code mới.

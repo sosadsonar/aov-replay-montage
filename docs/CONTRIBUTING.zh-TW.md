@@ -48,8 +48,20 @@ python -m aov.update --no-phone --play 60        # 跑一場對戰的 60 秒
 | 時機 | 執行內容 |
 | --- | --- |
 | 修改不只文件的 push 或 pull request | 在 Linux 上跑測試 |
-| `v0.1.0` 這類標籤 | Linux、Windows、macOS，並建立附檔案的正式版本 |
+| `v0.1.0` 這類標籤 | Linux、Windows、macOS，並建立附檔案的正式版本，說明取自 [CHANGELOG](../CHANGELOG.md) |
 | Actions > build > Run workflow | 你勾選的系統；檔案 3 天後刪除 |
+
+GitHub 的 Mac 不多，有時一台也沒有。發行不會等待：先推出 Linux 和 Windows，之後在同一次執行按 **Re-run failed jobs**，就會補上 `.dmg`。
+
+想自己建置，請在目標系統上進行，需要 `git`、[uv](https://docs.astral.sh/uv/)、C++ 編譯器（macOS：`xcode-select --install`；Windows：MinGW，另需 Inno Setup）和網路：
+
+```sh
+git clone https://github.com/sosadsonar/aov-replay-montage && cd aov-replay-montage
+git clone https://github.com/sosadsonar/skill-builder ../skill-builder       # 關鍵影格腳本
+uv run --no-project --python 3.14 python tools/package.py --skill ../skill-builder
+```
+
+檔案會放在 `dist/`。推出新版本：提高 `aov/__init__.py` 裡的 `__version__`，在 CHANGELOG 寫好該版內容，再加上標籤。
 
 打包檔絕不包含遊戲檔案。遊戲更新後，玩家從自己的手機重新複製即可；只有程式碼需要修改時才需要新的打包檔。
 
@@ -85,12 +97,13 @@ flowchart TD
 
 | 內容 | 手機上的位置 | 在 `lab/input` 裡 |
 | --- | --- | --- |
-| `libil2cpp.so` | `/data/data/com.garena.game.kgvn/files/Resources/<versionCode>/arm64-v8a/` | `native/` |
-| `global-metadata.dat` | `<files>/il2cpp/Metadata/` | `native/` |
+| `libil2cpp.so`、`global-metadata.dat` | 已安裝的 App 內：`lib/arm64-v8a/libResources.so` | `native/` |
 | 設定表、技能、AI、地圖設計（61 MB） | `<files>/Resources/<版本>/` 和 `<files>/Extra/2022.V3/` | `battle-data/` |
-| 模型、特效（4.5 GB，需要時逐檔複製） | 上面兩處的 `assetbundle/` | `bundles/` |
+| 模型、特效（Resources 的 200 MB 一次複製；Extra 的 4.5 GB 需要時逐檔複製） | 上面兩處的 `assetbundle/` | `bundles/` |
 | 聲音（1.66 GB，`--sound`） | `Resources/<版本>/Sound`、`Extra/2022.V3/Sound_DLC` | `sound/phone/` |
 | 存下的對戰 | `<files>/RecentRecords/` | `RecentRecords/` |
+
+**不需 root。** adb 可以讀 `Extra` 和對戰，但進不了 `Resources` 裡的資料夾。`core/installed.py` 改從已安裝的 App 取得：用 `adb pull` 取出 App 的各部分，裡面是以 Oodle 壓縮的 7z（`assets/game_resources.png` 就是其中之一），由 `aov/native/ooz` 解開。修補檔後來改過的內容放在遊戲伺服器上的 `.ifs`，也就是以 `nifs` 開頭的 MPQ。它的索引（含每個檔案的 MD5）在手機上可以讀取，因此只用 HTTP range 下載改過的檔案。以 1.64.1.15 從空資料夾實測：3,207 個檔案，其中 143 個來自伺服器，全部符合索引的 MD5。
 
 `<files>` 是 `/sdcard/Android/data/com.garena.game.kgvn/files`。`lab/input` 保留遊戲原本的資料夾結構。`aov/paths.py` 會從複製來的資料夾認出
 `<版本>`，新程式碼裡不要寫死 `1.64.1`。

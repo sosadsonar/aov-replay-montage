@@ -42,7 +42,7 @@ Vẫn là ba giây đó, chỉ đổi chỗ đặt camera.
 
 ## Chạy thử
 
-Có app với cửa sổ đồ họa, và mọi việc trong app đều làm được bằng lệnh. Cả hai cần PC và điện thoại Android đã root, có cài game bản Việt Nam.
+Có app với cửa sổ đồ họa, và mọi việc trong app đều làm được bằng lệnh. Cả hai cần PC và điện thoại Android có cài game bản Việt Nam, không cần root.
 App đóng gói cho Linux, Windows và macOS: [cách cài](docs/USER_GUIDE.vi.md#dùng-app-đóng-gói-sẵn). Còn dùng lệnh trên Linux thì
 [cài đặt một lần](docs/USER_GUIDE.vi.md#cài-đặt-một-lần), rồi:
 
@@ -104,6 +104,11 @@ flowchart LR
 - [h3x4n1um/AoV-Zstd](https://github.com/h3x4n1um/AoV-Zstd) (GPL-3.0): từ điển Zstandard `zstd_dict.bin` để giải nén tài nguyên của game. Repo này không kèm file đó, bạn tải từ nguồn.
 - [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg): bảng codebook `packed_codebooks_aoTuV_603.bin` để đọc âm thanh Wwise.
 - [Gogh](https://github.com/Gogh-Co/Gogh) (MIT, Apache 2.0): các bảng màu của app.
-- Unicorn, UnityPy, Blender và FFmpeg.
+- [powzix/ooz](https://github.com/powzix/ooz) (GPL-3.0 trở lên): bộ giải nén các kho file trong app của game. Mã nguồn nằm ở `aov/native/ooz`, có ghi rõ những chỗ đã sửa.
+- [Unicorn](https://github.com/unicorn-engine/unicorn) (GPL-2.0), UnityPy, Blender và FFmpeg.
+
+## Giấy phép
+
+aov-replay-montage là phần mềm tự do theo [GNU General Public License](LICENSE) phiên bản 3 trở lên: bạn được dùng, sửa và chia sẻ lại, miễn là kèm mã nguồn và giữ nguyên giấy phép này. Thay đổi của từng phiên bản: [CHANGELOG](CHANGELOG.md).
 
 Game, model và âm thanh thuộc về nhà phát hành Liên Quân Mobile. Ngoài mấy ảnh minh họa, repo không chứa file game. Đây là dự án phi thương mại của fan, không liên quan tới Garena hay Tencent, dùng để xem lại và quay những trận đã đánh xong. Nó không sửa game và không được dùng trong trận đang diễn ra.

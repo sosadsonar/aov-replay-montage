@@ -16,7 +16,7 @@
 
 ### 使用打包好的程式
 
-有正式版本時，安裝檔會放在 [Releases](https://github.com/sosadsonar/aov-replay-montage/releases)，已包含 Python 與 FFmpeg。
+安裝檔放在 [Releases](https://github.com/sosadsonar/aov-replay-montage/releases)，已包含 Python 與 FFmpeg。如果某個版本沒有 macOS 檔案，是因為當時 GitHub 沒有空閒的 Mac 可供建置：檔案會稍後補上，也可以從[原始碼執行](#從原始碼執行)。
 
 | 系統 | 檔案 | 第一次開啟 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@
 | Windows 10、11 | `.exe` | 安裝檔沒有簽章：按 **More info**，再按 **Run anyway** |
 | macOS 15、Apple 晶片（試驗中） | `.dmg` | 拖到 Applications，開啟一次，再到 System Settings > Privacy & Security 允許 |
 
-開啟**設定 > 應用程式**：*adb* 和*對照表*按一下就會下載，Blender 與 Unreal Engine 則用各自的安裝程式。接著連接已 root 的手機，在第一個畫面按**從手機複製遊戲檔案**。
+開啟**設定 > 應用程式**：*adb* 和*對照表*按一下就會下載，Blender 與 Unreal Engine 則用各自的安裝程式。接著連接手機、開啟 USB 偵錯，在第一個畫面按**從手機複製遊戲檔案**。不需 root，但電腦要能上網。
 Windows 與 macOS 目前只測過能開啟程式，還沒有完整做過一部影片。
 
 本頁的指令也能用在打包版：`./AoV-Montage-….AppImage aov.update --matches`；Windows 則在 `%LOCALAPPDATA%\Programs\AoV Montage` 執行 `aov.cmd aov.update --matches`。
@@ -33,8 +33,8 @@ Windows 與 macOS 目前只測過能開啟程式，還沒有完整做過一部�
 
 需要準備：
 
-- Linux 電腦，裝好 Python 3.14、Blender 5.3、`ffmpeg` 和 `adb`。
-- 已 root、開啟 USB 偵錯並裝有遊戲的手機。腳本只讀取，不會更動手機。
+- 電腦，裝好 Python 3.14、Blender 5.3、`ffmpeg`、`adb` 和 C++ 編譯器（`g++` 或 `clang++`；macOS 請執行 `xcode-select --install`）。目前只在 Linux 上完整做過影片。
+- 裝有遊戲並開啟 USB 偵錯的 Android 手機，不需 root。腳本只讀取，不會更動手機。
 - 每個遊戲版本約 5 GB 空間。算圖另計：1,093 張 1080p 圖片用了 2.6 GB。
 
 ```sh
@@ -56,7 +56,11 @@ python -m aov.update --sound
 
 所有檔案都放在 repo 之外的 `~/aov-lab`，不會重複複製。把 `--sound` 換成 `--all`，會連同全部模型一起複製（合計約 7 GB），之後製作任何場景都不必再接手機。
 
-只要新的對戰：`python -m aov.update --matches`。幾秒就好，通常不需要 root，Android 11 以上也一樣。遊戲的程式庫和部分資料夾才需要 root。
+只要新的對戰：`python -m aov.update --matches`。幾秒就好。
+
+檔案來源：模型和聲音讀自手機上的遊戲資料夾，程式碼和資料表從已安裝的 App 解出，遊戲修補檔後來改過的少數檔案則從遊戲自己的伺服器下載（約 10 MB）。目前只在一支手機上測過，其他廠牌可能限制更多。
+
+想自己建置安裝檔（包括 macOS），請看[參與開發](CONTRIBUTING.zh-TW.md#打包下載檔)。
 
 ## 匯出一段
 
@@ -326,7 +330,8 @@ python -m aov.update --sound
 
 | 看到什麼 | 可能原因 | 怎麼做 |
 | --- | --- | --- |
-| `root command failed` 或 `phone did not answer` | 傳輸線、USB 授權或 root | 執行 `adb devices`，在手機上按允許 |
+| `no phone` 或 `phone did not answer` | 傳輸線或 USB 授權 | 執行 `adb devices`，在手機上按允許 |
+| `Permission denied (and with root: ...)` | 這支手機不讓 adb 讀取遊戲資料夾 | 這類手機必須 root 才能取得；請回報手機型號 |
 | `is not in the local mirror or the game directory` | 缺少模型 | 加上 `--fetch` |
 | Blender 裡沒有特效 | 沒有允許腳本，或缺少 `.vfx` 資料夾 | 重新開啟並選 Allow Execution，`.vfx` 放在檔案旁邊 |
 | 算圖時 Blender 自己關掉，或鏡頭移動時特效跟不上 | 專案是 2026 年 12 月 24 日以前匯出的 | 用 `--overwrite` 重新匯出，再用 AoV > Render video |

@@ -47,6 +47,13 @@ def processor():
     assert small_files.plain(key, iv, bytes.fromhex("7649abac8119b246cee98e9b12e9197d")).hex() == "6bc1bee22e409f96e93d7e117393172a"
 
 
+def decoder():
+    """The decoder for the files in the game's app was built for this system and gives what went in."""
+    from aov.core import ooz
+    assert ooz.place().parent == ooz.SOURCE, f"{ooz.place()} is not the one of the package"
+    ooz.check()
+
+
 def video():
     """ffmpeg of the package: pictures to H.264 and ProRes, and the sheet of a draft."""
     import cv2
@@ -85,7 +92,7 @@ def window(picture):
             app.processEvents()
             time.sleep(.01)
     wait(lambda: work.lacks["files"] and work.found and work.phone != "look")
-    assert work.lacks["root"] and work.phone == "no", (work.lacks, work.phone)
+    assert work.lacks["phone"] and work.phone == "no", (work.lacks, work.phone)
     settled = time.time() + 1
     wait(lambda: time.time() > settled)
     top = engine.rootObjects()[0]
@@ -106,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--picture", type=Path)
     args = parser.parse_args()
-    for name, test in (("libraries", libraries), ("processor", processor), ("video", video), ("window", lambda: window(args.picture))):
+    for name, test in (("libraries", libraries), ("processor", processor), ("decoder", decoder), ("video", video), ("window", lambda: window(args.picture))):
         begun = time.time()
         test()
         print(f"{name}: works ({time.time() - begun:.1f} s)", flush=True)

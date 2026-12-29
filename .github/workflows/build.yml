@@ -1,5 +1,6 @@
 # What players download. Runs for a tag such as v0.1.0, which also makes a release, or by hand (Actions, build, Run workflow) for the systems that are ticked.
-# A push or a change of the docs never starts it. Packages of a run by hand are deleted after 3 days; those of a release lie in the release.
+# GitHub has few computers with macOS and sometimes gives none. The release does not wait for that: it comes out with Linux and Windows, and "Re-run failed jobs"
+# later adds macOS to it. A push or a change of the docs never starts it. Packages of a run by hand are deleted after 3 days; those of a release lie in the release.
 name: build
 on:
   push:
@@ -78,11 +79,13 @@ jobs:
           retention-days: 3
   release:
     needs: [choose, package]
-    if: github.ref_type == 'tag'
+    if: always() && needs.choose.result == 'success' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: got, pattern: "[LWm]*", merge-multiple: true }
       - env:
@@ -90,5 +93,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.choose.outputs.version }}
         run: |
+          shopt -s nullglob
+          files=(got/AoV-Montage-*); [ ${#files[@]} -gt 0 ] || { echo "nothing was built"; exit 1; }
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber; exit
+          fi
+          for system in linux windows; do
+            compgen -G "got/AoV-Montage-*-$system-*" > /dev/null || { echo "no package for $system, so no release"; exit 1; }
+          done
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md says nothing about $VERSION"; exit 1; }
           kind=(); case "$VERSION" in 0.*|*-*) kind=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" got/AoV-Montage-* --title "AoV Montage $VERSION" --generate-notes "${kind[@]}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --title "AoV Montage $VERSION" --notes-file notes.md "${kind[@]}"

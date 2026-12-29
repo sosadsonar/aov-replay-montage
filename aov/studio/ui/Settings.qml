@@ -84,13 +84,15 @@ Popup {
                 Page { name: "keys"
                     Shortcuts { visible: settings.page === "keys"; width: settings.width; keys: settings.work.keys; high: settings.high - 62; onLeave: settings.close() } }
                 Page { name: "app"
-                    component Set: Item { property string says; default property alias inside: seat.data; x: 16; width: settings.inside; height: 44
-                        Txt { height: 43; width: parent.width - seat.width - 12; text: parent.says; elide: Text.ElideMiddle } Item { id: seat; anchors.right: parent.right; width: childrenRect.width; height: 43 }
+                    // What stands at the right ends where the line under it ends: a Row leaves out what is hidden; over: how much emptier the last thing in it is than it looks.
+                    component Set: Item { property string says; property int over: 0; default property alias inside: seat.data; x: 16; width: settings.inside; height: 44
+                        Txt { height: 43; width: parent.width - seat.width - 12; text: parent.says; elide: Text.ElideMiddle } Row { id: seat; objectName: "seat"; anchors { right: parent.right; rightMargin: -parent.over } height: 43 }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.soft } }
                     Column { y: 6
-                        Set { says: Look.t("settings.language"); Choice { y: 8; value: settings.work.lang; options: settings.work.tongues.map((t) => [t.code, t.name]); onPick: (v) => settings.work.lang = v } }
-                        Set { says: Look.t("settings.hovering"); Tick { y: 8; on: settings.work.hovering; says: Look.t("settings.hovering"); onClicked: settings.work.hovering = !settings.work.hovering } }
+                        Set { says: Look.t("settings.language"); over: 12; Choice { y: 8; value: settings.work.lang; options: settings.work.tongues.map((t) => [t.code, t.name]); onPick: (v) => settings.work.lang = v } }
+                        Set { says: Look.t("settings.hovering"); over: 6; Tick { y: 8; on: settings.work.hovering; says: Look.t("settings.hovering"); onClicked: settings.work.hovering = !settings.work.hovering } }
                         Set { says: Look.t("settings.lab", { path: settings.work.lab }); Word { y: 12; text: Look.t("settings.show"); onClicked: settings.work.show_folder("lab") } }
+                        Set { says: Look.t("settings.version", { version: settings.work.version }); Word { y: 12; text: Look.t("settings.licence"); onClicked: settings.work.show_licence() } }
                         // The programs it needs. What may not be passed on with the app is fetched here, the large ones have installers of their own.
                         Txt { x: 16; height: 40; head: true; verticalAlignment: Text.AlignBottom; bottomPadding: 6; text: Look.t("settings.tools") }
                         Repeater { model: settings.work.tools

@@ -5,6 +5,8 @@ A packaged copy (tools/package.py) brings ffmpeg in bin/ beside this folder. adb
 import os
 from pathlib import Path
 
+__version__ = "0.1.0"                                    # the tag of a release is this with a "v" in front (tools/package.py compares them)
+
 _OWN = Path(__file__).resolve().parent.parent / "bin"
 _FETCHED = Path(os.environ.get("AOV_LAB", Path.home() / "aov-lab")) / "tools" / "platform-tools"
 _known = os.environ.get("PATH", "").split(os.pathsep)
@@ -15,3 +17,5 @@ if _OWN.is_dir():
     os.environ.setdefault("PYTHONSAFEPATH", "1")         # and nothing out of the folder it was opened from
 if os.name == "nt":
     os.environ.setdefault("PYTHONUTF8", "1")             # for the commands that are started from here; the files of the lab are all UTF-8
+    from aov.core import machine
+    machine.silent()                                     # in the window and in every command it starts, for those start programs too

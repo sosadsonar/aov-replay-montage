@@ -367,11 +367,11 @@ class ShowRig:
         return world, out, poses
 
 
-def hero_rig(store, hero, skin, dictionary, detail="show", level=(0, ())):
+def hero_rig(store, hero, skin, dictionary, detail="show", level=(0, ()), wear=None):
     """The hero's rig at the wanted detail, or the best below it that this install has."""
     if detail not in DETAILS:
         raise ValueError(f"unknown detail {detail!r}, choose from {', '.join(DETAILS)}")
-    battle = hm.load(store, hero, skin, dictionary, lod=1 if detail == "show" else int(detail), level=level)
+    battle = hm.load(store, hero, skin, dictionary, lod=1 if detail == "show" else int(detail), level=level, wear=wear)
     fit = detail == "show" and not battle.stand_in and (EVERY or not battle.prefab.startswith(UNFIT))
     found = find_show(store, hero, skin, battle.prefab) if fit else None
     if found is None:

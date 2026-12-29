@@ -1,5 +1,5 @@
-"""What differs from one computer to the next: memory, fonts, where Unreal and the Android compiler lie. Tried on Linux; the answers for
-Windows and macOS follow their documentation and nobody has run them yet."""
+"""What differs from one computer to the next: memory, fonts, where Unreal and the Android compiler lie. Tried on Linux, silent() on
+Windows too; the other answers for Windows and macOS follow their documentation and nobody has run them yet."""
 import ctypes
 import functools
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 
 SYSTEM = platform.system()                # Linux, Windows, Darwin
 FONTS = {"Linux": ("/usr/share/fonts",), "Windows": (os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts"),), "Darwin": ("/System/Library/Fonts", "/Library/Fonts")}
@@ -76,10 +77,19 @@ def lacked_memory(code):
 
 
 def silent():
-    """Windows opens a black console for every program that a window without one starts. Not from here on."""
-    if SYSTEM == "Windows":
-        plain = subprocess.Popen.__init__
-        subprocess.Popen.__init__ = functools.wraps(plain)(lambda self, *a, **k: plain(self, *a, **{"creationflags": subprocess.CREATE_NO_WINDOW, **k}))
+    """Windows opens a black console for every program that is started by one without a console, as the window is and each of its commands (pythonw.exe).
+    Not from here on. A program that is not told where to write writes where this one does, or its words would go to the console nobody sees."""
+    if SYSTEM != "Windows" or ctypes.windll.kernel32.GetConsoleWindow():
+        return
+    plain = subprocess.Popen.__init__
+
+    @functools.wraps(plain)
+    def start(self, *args, **how):
+        for name in ("stdout", "stderr"):
+            if how.get(name) is None and getattr(sys, name) is not None:
+                how[name] = getattr(sys, name)
+        plain(self, *args, **{"creationflags": subprocess.CREATE_NO_WINDOW, **how})
+    subprocess.Popen.__init__ = start
 
 
 def end_tree(number):

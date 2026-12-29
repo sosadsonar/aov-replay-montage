@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -54,19 +55,19 @@ class Lacks(unittest.TestCase):
             lab = Path(folder)
             native, out = lab / "input/native", lab / "out"
             with mock.patch.multiple(paths, NATIVE=native, INPUT=lab / "input", DECODED_ZIP=out / "decoded.zip", SMALL_ZIP=out / "small.zip"):
-                self.assertEqual(matches.lacks(), {"files": ["libil2cpp.so", "global-metadata.dat", "Resources"], "root": True})
+                self.assertEqual(matches.lacks(), {"files": ["libil2cpp.so", "global-metadata.dat", "Resources"], "phone": True})
                 (lab / "input/battle-data/Resources/1.0/Databin").mkdir(parents=True)
                 native.mkdir()
                 (native / "libil2cpp.so").touch()
-                self.assertEqual(matches.lacks(), {"files": ["global-metadata.dat"], "root": True})
+                self.assertEqual(matches.lacks(), {"files": ["global-metadata.dat"], "phone": True})
                 (native / "global-metadata.dat").touch()
                 found = matches.lacks()
-                self.assertFalse(found["root"])
+                self.assertFalse(found["phone"])
                 self.assertIn("decoded.zip", found["files"])
                 out.mkdir()
                 for name in found["files"]:
                     (out if name.endswith(".zip") else native).joinpath(name).touch()
-                self.assertEqual(matches.lacks(), {"files": [], "root": False})
+                self.assertEqual(matches.lacks(), {"files": [], "phone": False})
 
 
 class Update(unittest.TestCase):
@@ -186,6 +187,30 @@ class Phone(unittest.TestCase):
             self.assertEqual(set(matches.here()), {"11", "12", "13"})
             with mock.patch.object(paths, "GAME_FILES", str(self.home / "no-game")), self.assertRaises(OSError):
                 matches.phone_files()
+
+    def test_what_adb_does_to_line_ends_on_windows_is_undone(self):
+        """There every "\\n" comes as "\\r\\n", in the bytes of a replay as in the words of its server, whose counts know nothing of it."""
+        real, held = subprocess.run, bytes(range(256)) * 3 + b"\r\n\r\r\n\n"
+        (self.there / "RecentRecords/1.abc").write_bytes(held)
+
+        def run(argv, **how):
+            done = real(argv, **how)
+            done.stdout = done.stdout.replace(b"\n", b"\r\n")
+            return done
+        self.addCleanup(device._translates.cache_clear)
+        for spoilt in (run, real):                                              # an adb that leaves them alone is left alone too
+            device._translates.cache_clear()
+            with mock.patch.object(device, "TRANSLATED", True), mock.patch.object(subprocess, "run", spoilt):
+                self.assertEqual(self.copy(), ["RecentRecords/1.abc"])
+            self.assertEqual((self.here / "RecentRecords/1.abc").read_bytes(), held)
+            (self.here / "RecentRecords/1.abc").unlink()
+        rows = ["", "abcd1234\tauthorizing\n", "abcd1234\tunauthorized\n", "abcd1234\tdevice\n"]          # the number starts as a length could
+        (self.home / "pushed").write_bytes("".join(f"{len(r):04x}{r}" for r in rows).encode().replace(b"\n", b"\r\n"))
+        (self.home / "adb").write_text(f"#!/bin/sh\ncat '{self.home}/pushed'\n")
+        with mock.patch.dict(os.environ, self.world):
+            states = device.watch(wait=0)
+            self.assertEqual([next(states) for _ in range(4)], ["", "authorizing", "unauthorized", "device"])
+            states.close()
 
     def test_plugged_in_allowed_and_pulled(self):
         rows = ["", "7\tunauthorized\n", "7\tdevice\n", "7\tdevice\n", "7\tdevice\n8\toffline\n", "", "7\tdevice\n"]

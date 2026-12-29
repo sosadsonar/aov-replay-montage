@@ -98,9 +98,9 @@ Item {
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: -11; color: Look.line }
                     // Without the files of the game a replay cannot be played, however it came here.
                     Txt { objectName: "bare"; visible: screen.work.missing.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; verticalAlignment: Text.AlignTop; color: Look.accent
-                        text: Look.t(screen.work.needs_root ? "match.needs_root" : "match.needs_preparing", { files: screen.work.missing.join(", ") }) }
-                    Key { visible: screen.work.missing.length > 0; Layout.fillWidth: true; go: true; enabled: !screen.work.preparing && (!screen.work.needs_root || screen.work.phone_state === "yes")
-                        text: screen.work.preparing ? Look.t("match.game_files_coming", { step: screen.work.preparing_step }) : Look.t(screen.work.needs_root ? "match.get_game_files" : "match.prepare_game_files"); onClicked: screen.work.fetch_game() }
+                        text: Look.t(screen.work.needs_phone ? "match.needs_phone" : "match.needs_preparing", { files: screen.work.missing.join(", ") }) }
+                    Key { visible: screen.work.missing.length > 0; Layout.fillWidth: true; go: true; enabled: !screen.work.preparing && (!screen.work.needs_phone || screen.work.phone_state === "yes")
+                        text: screen.work.preparing ? Look.t("match.game_files_coming", { step: screen.work.preparing_step }) : Look.t(screen.work.needs_phone ? "match.get_game_files" : "match.prepare_game_files"); onClicked: screen.work.fetch_game() }
                     Txt { visible: text !== ""; Layout.fillWidth: true; small: true; wrapMode: Text.Wrap; verticalAlignment: Text.AlignTop
                         text: ({ work: screen.now && screen.now.left > 0 ? Look.t("match.left", { time: Look.minutes(screen.now.left) }) : Look.t("match.it_runs_in_the"),
                                  new: Look.t("match.analysing_takes_about_as"),

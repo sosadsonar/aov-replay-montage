@@ -18,7 +18,9 @@ ApplicationWindow {
     width: 1440; height: 860; minimumWidth: 1100 + 2 * rim; minimumHeight: 680 + 2 * rim
     visible: true
     title: work.title ? work.title + " - AoV Montage" : "AoV Montage"
-    color: bare ? "transparent" : Look.room                // where it has its own buttons it has its own round corners too
+    readonly property bool sheet: bare && Qt.platform.os === "windows"      // Windows cuts the corners and draws the shadow, see frame.py
+    flags: sheet ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
+    color: bare && !sheet ? "transparent" : Look.room      // where it has its own buttons it has its own round corners too
     property int rim: 0                                    // room left around it for its shadow, see frame.py
     font.family: Look.words["@meta"]?.font ?? "Montage Sans"
     font.pixelSize: Look.size
@@ -27,7 +29,7 @@ ApplicationWindow {
     Binding { target: Look; property: "words"; value: window.work.words }
     Binding { target: Look; property: "keys"; value: window.work.keys.first }
     Binding { target: Look; property: "now"; value: window.work.colours }
-    Binding { target: Look; property: "round"; value: window.bare && !window.large ? 12 : 0 }
+    Binding { target: Look; property: "round"; value: window.bare && !window.sheet && !window.large ? 12 : 0 }
 
     readonly property bool large: visibility === Window.Maximized || visibility === Window.FullScreen
     function widen() { if (large) showNormal(); else showMaximized() }
@@ -45,7 +47,7 @@ ApplicationWindow {
         id: edges
         readonly property int out: Math.min(8, window.rim)
         parent: window.contentItem.parent; anchors { fill: parent; margins: window.rim - out } z: 1000; visible: window.bare && !window.large
-        Rectangle { anchors { fill: parent; margins: edges.out } color: "transparent"; border.color: Look.line; radius: Look.round }
+        Rectangle { visible: !window.sheet; anchors { fill: parent; margins: edges.out } color: "transparent"; border.color: Look.line; radius: Look.round }
         Repeater {
             model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge | Qt.BottomEdge, Qt.RightEdge | Qt.TopEdge, Qt.LeftEdge | Qt.BottomEdge]
             MouseArea {

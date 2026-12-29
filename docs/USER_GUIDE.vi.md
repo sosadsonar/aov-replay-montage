@@ -8,7 +8,8 @@ Dành cho người muốn dựng montage từ trận đã lưu trong game. Biế
 
 ### Dùng app đóng gói sẵn
 
-Khi có bản phát hành, file cài nằm ở trang [Releases](https://github.com/sosadsonar/aov-replay-montage/releases), đã kèm Python và FFmpeg.
+File cài nằm ở trang [Releases](https://github.com/sosadsonar/aov-replay-montage/releases), đã kèm Python và FFmpeg. Bản nào thiếu file macOS là do lúc đó GitHub không còn
+máy Mac trống để build: file sẽ được thêm sau, hoặc bạn chạy từ [mã nguồn](#chạy-từ-mã-nguồn).
 
 | Hệ điều hành | File | Mở lần đầu |
 | --- | --- | --- |
@@ -16,8 +17,8 @@ Khi có bản phát hành, file cài nằm ở trang [Releases](https://github.c
 | Windows 10, 11 | `.exe` | bộ cài chưa có chữ ký: bấm **More info**, rồi **Run anyway** |
 | macOS 15, chip Apple, đang thử nghiệm | `.dmg` | kéo vào Applications, mở một lần, rồi cho phép trong System Settings > Privacy & Security |
 
-Mở **Cài đặt > Ứng dụng**: *adb* và *bảng giải nén* bấm là tải về, còn Blender và Unreal Engine có bộ cài riêng. Sau đó cắm điện thoại đã root và bấm
-**Chép file game từ điện thoại** ở màn đầu tiên. Trên Windows và macOS mới thử mở app, chưa thử làm trọn một phim.
+Mở **Cài đặt > Ứng dụng**: *adb* và *bảng giải nén* bấm là tải về, còn Blender và Unreal Engine có bộ cài riêng. Sau đó cắm điện thoại, bật gỡ lỗi USB và bấm
+**Chép file game từ điện thoại** ở màn đầu tiên. Không cần root, nhưng máy tính cần có mạng. Trên Windows và macOS mới thử mở app, chưa thử làm trọn một phim.
 
 Các lệnh trong trang này cũng dùng được với app: `./AoV-Montage-….AppImage aov.update --matches`, trên Windows là `aov.cmd aov.update --matches` trong
 `%LOCALAPPDATA%\Programs\AoV Montage`.
@@ -26,8 +27,8 @@ Các lệnh trong trang này cũng dùng được với app: `./AoV-Montage-….
 
 Cần có:
 
-- Máy Linux, Python 3.14, Blender 5.3, `ffmpeg` và `adb`.
-- Điện thoại đã root, bật gỡ lỗi USB, có cài game. Script chỉ đọc, không sửa gì trên điện thoại.
+- PC có Python 3.14, Blender 5.3, `ffmpeg`, `adb` và trình biên dịch C++ (`g++` hoặc `clang++`; trên macOS chạy `xcode-select --install`). Mới làm trọn phim trên Linux.
+- Điện thoại Android có cài game, bật gỡ lỗi USB, không cần root. Script chỉ đọc, không sửa gì trên điện thoại.
 - Khoảng 5 GB trống cho mỗi phiên bản game. Ảnh render tính riêng: 1.093 khung 1080p chiếm 2,6 GB.
 
 ```sh
@@ -52,8 +53,12 @@ Thấy dòng `ready. Use it with: AOV_LAB=...` là xong.
 Mọi thứ nằm trong `~/aov-lab`, ngoài repo, và không bị chép lại lần hai. Thay `--sound` bằng `--all` thì lấy luôn toàn bộ model (tổng cộng khoảng 7 GB),
 sau đó dựng cảnh nào cũng không cần cắm điện thoại nữa.
 
-Chỉ lấy trận mới: `python -m aov.update --matches`. Mất vài giây và thường không cần root, kể cả từ Android 11 trở lên.
-Root chỉ cần cho thư viện mã của game và một số thư mục dữ liệu.
+Chỉ lấy trận mới: `python -m aov.update --matches`. Mất vài giây.
+
+File được lấy từ đâu: model và âm thanh đọc từ thư mục của game trên điện thoại, code và bảng dữ liệu giải nén từ app đã cài, còn số ít file mà bản vá của game
+đã đổi thì tải từ máy chủ của game (khoảng 10 MB). Mới thử với một điện thoại; hãng khác có thể chặn adb chặt hơn.
+
+Muốn tự build bản cài, kể cả trên macOS: xem [CONTRIBUTING](CONTRIBUTING.vi.md#đóng-gói-để-tải-về).
 
 ## Xuất một đoạn
 
@@ -365,7 +370,8 @@ Quy trình này đã chạy trọn từ thư mục trống với bản 1.64.1.14
 
 | Thấy gì | Thường là do | Làm gì |
 | --- | --- | --- |
-| `root command failed` hoặc `phone did not answer` | chưa cắm, chưa cấp quyền USB hoặc root | chạy `adb devices`, bấm cho phép trên điện thoại |
+| `no phone` hoặc `phone did not answer` | chưa cắm hoặc chưa cấp quyền USB | chạy `adb devices`, bấm cho phép trên điện thoại |
+| `Permission denied (and with root: ...)` | điện thoại này chặn adb đọc thư mục game | máy như vậy thì phải root mới lấy được; hãy báo cho chúng tôi tên máy |
 | `is not in the local mirror or the game directory` | thiếu model | thêm `--fetch` |
 | Mở `.blend` không có hiệu ứng | chưa cho chạy script, hoặc thiếu thư mục `.vfx` | mở lại, chọn Allow Execution; đặt `.vfx` cạnh file |
 | Blender tự tắt khi render, hoặc hiệu ứng chạy sau tướng khi camera di chuyển | project xuất trước ngày 24/12/2026 | xuất lại với `--overwrite`, rồi dùng AoV > Render video |

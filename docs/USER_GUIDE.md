@@ -9,7 +9,8 @@ you know enough.
 
 ### The app, ready to run
 
-Packages lie under [Releases](https://github.com/sosadsonar/aov-replay-montage/releases) once a version is out. They bring Python and FFmpeg.
+Packages lie under [Releases](https://github.com/sosadsonar/aov-replay-montage/releases). They bring Python and FFmpeg. A release without a macOS file: GitHub had no Mac
+free to build it, so it follows later or you run [the source](#from-the-source).
 
 | System | File | First start |
 | --- | --- | --- |
@@ -18,7 +19,7 @@ Packages lie under [Releases](https://github.com/sosadsonar/aov-replay-montage/r
 | macOS 15, Apple chip, on trial | `.dmg` | drag it to Applications, open it once, then allow it in System Settings > Privacy & Security |
 
 Open **Settings > App**: *adb* and the *tables* are downloaded there with one click, Blender and Unreal Engine have installers of their own. Then connect the
-rooted phone and press **Copy the game files from the phone** on the first screen. On Windows and macOS only the start of the app was tried, not a whole film.
+phone with USB debugging on and press **Copy the game files from the phone** on the first screen. It need not be rooted, but the PC needs the internet. On Windows and macOS only the start of the app was tried, not a whole film.
 
 The commands of this guide work there too: `./AoV-Montage-….AppImage aov.update --matches`, on Windows `aov.cmd aov.update --matches` in
 `%LOCALAPPDATA%\Programs\AoV Montage`.
@@ -27,8 +28,8 @@ The commands of this guide work there too: `./AoV-Montage-….AppImage aov.updat
 
 You need:
 
-- A Linux PC with Python 3.14, Blender 5.3, `ffmpeg` and `adb`.
-- A rooted phone with USB debugging on and the game installed. The scripts only read from it.
+- A PC with Python 3.14, Blender 5.3, `ffmpeg`, `adb` and a C++ compiler (`g++` or `clang++`; on macOS `xcode-select --install`). Whole films were only made on Linux.
+- An Android phone with USB debugging on and the game installed. No root. The scripts only read from it.
 - About 5 GB free for each game version. Rendered pictures come on top: 1,093 frames at 1080p took 2.6 GB.
 
 ```sh
@@ -53,8 +54,12 @@ You are done when you see `ready. Use it with: AOV_LAB=...`.
 Everything is kept in `~/aov-lab`, outside of the repository, and is not copied twice. With `--all` instead of `--sound` you also get every model
 (about 7 GB together); after that a scene no longer needs the phone.
 
-New matches only: `python -m aov.update --matches`. It takes seconds and normally works without root, on Android 11 and later too.
-Root is needed for the game's code library and some of its data folders.
+New matches only: `python -m aov.update --matches`. It takes seconds.
+
+Where the files come from: models and sounds are read from the game's folder on the phone, its code and tables are unpacked from the installed app, and the few
+files a hot patch of the game has changed since are downloaded from the game's own server (about 10 MB). Tried with one phone; another maker may close more to adb.
+
+To build a package of your own, on macOS too: [CONTRIBUTING](../CONTRIBUTING.md#packages-to-download).
 
 ## Export a moment
 
@@ -372,7 +377,8 @@ This was tested by rebuilding version 1.64.1.14 from an empty folder. No newer v
 
 | You see | Likely cause | Do this |
 | --- | --- | --- |
-| `root command failed` or `phone did not answer` | cable, USB permission or root | run `adb devices` and accept the prompt on the phone |
+| `no phone` or `phone did not answer` | cable or USB permission | run `adb devices` and accept the prompt on the phone |
+| `Permission denied (and with root: ...)` | this phone closes the game's folder to adb | nothing to do without root on such a phone; please report the model |
 | `is not in the local mirror or the game directory` | a missing model | add `--fetch` |
 | No effects in Blender | scripts not allowed, or no `.vfx` folder | reopen and choose Allow Execution; keep `.vfx` beside the file |
 | Blender closes while rendering, or effects trail behind a moving camera | a project exported before 24 December 2026 | export again with `--overwrite`, then AoV > Render video |

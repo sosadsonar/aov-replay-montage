@@ -107,9 +107,9 @@ for wide, high in ((1440, 860), (1100, 680)):
         fights(); look("fight")
         work.go("match")
         for root in (True, False):                       # a replay without the files of the game
-            work.lacks = {"files": ["libil2cpp.so", "global-metadata.dat", "Resources"], "root": root}
+            work.lacks = {"files": ["libil2cpp.so", "global-metadata.dat", "Resources"], "phone": root}
             work.listed.emit(); look("bare")
-        work.lacks = {"files": [], "root": False}
+        work.lacks = {"files": [], "phone": False}
         work.found = [{"name": name, "path": "/x" if name == "ffmpeg" else "", "get": name in ("adb", "tables"), "page": ""} for name in ("adb", "tables", "ffmpeg", "blender", "unreal")]
         work.listed.emit()
         settings = by("gear"); QMetaObject.invokeMethod(settings, "clicked"); wait(.3)
@@ -118,6 +118,44 @@ print(json.dumps({"cut": found}), flush=True)
 os._exit(0)
 """, str(self.root)], QT_QPA_PLATFORM="offscreen")
         self.assertEqual(told, {"cut": {}})
+
+    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+    def test_settings_stand_in_straight_columns(self):
+        """Every key is as wide as the next one, whatever stands on it, and what stands at the right of a line ends where the line ends."""
+        told = self.told([sys.executable, "-c", START + """
+from PySide6.QtCore import QMetaObject
+def all_(item, test):
+    return [*([item] if test(item) else []), *(x for child in item.childItems() for x in all_(child, test))]
+whole = top.contentItem().parentItem() or top.contentItem()
+by = lambda name: all_(whole, lambda i: i.objectName() == name)[0]
+click = lambda name: (QMetaObject.invokeMethod(by(name), "clicked"), wait(.4))
+place = lambda i: (round(i.mapToItem(whole, 0, 0).x(), 2), round(i.width(), 2), round(i.height(), 2))
+work.found = [{"name": name, "path": "/x" if name in ("adb", "ffmpeg") else "", "get": name in ("adb", "tables"), "page": ""} for name in ("adb", "tables", "ffmpeg", "blender", "unreal")]
+work.keys_.put("loop", 0x01000017, 0x0E000000)           # Ctrl+Alt+Shift+PgDown: as long as they get
+top.resize(1440, 860); click("gear"); work.listed.emit()
+out = {}
+for tongue in ("en", "vi", "zh-TW"):
+    work.lang = tongue
+    click("tab_keys"); keys = by("keyList"); chips, cut = {}, set()
+    for down in range(0, int(keys.property("contentHeight")), 200):
+        keys.setProperty("contentY", down); wait(.1)
+        for chip in all_(keys, lambda i: i.objectName().startswith("key_") and i.isVisible()):
+            chips[chip.objectName()] = place(chip)
+            cut |= {t.property("text") for t in all_(chip.parentItem(), lambda i: i.property("text") and i.property("truncated") and i.isVisible())}
+    click("key_" + "loop" if chips and all_(keys, lambda i: i.objectName() == "key_loop") else next(iter(chips)))
+    chips["asks"] = next(place(c) for c in all_(keys, lambda i: i.objectName().startswith("key_") and i.isVisible()))
+    click("tab_app"); wait(.4)
+    ends = set()
+    for seat in all_(whole, lambda i: i.objectName() == "seat" and i.isVisible()):
+        line = place(seat.parentItem())
+        inks = [i for i in all_(seat, lambda i: i.isVisible() and i.opacity() > 0 and (i.property("text") and i.inherits("QQuickText") or i.inherits("QQuickRectangle") and i.width() == 16))]
+        ends.add(round(max(sum(place(i)[:2]) for i in inks) - sum(line[:2])))
+    out[tongue] = {"keys": len(chips) - 1, "sizes": len(set(chips.values())), "cut": sorted(cut), "ends": sorted(ends)}
+print(json.dumps(out), flush=True)
+os._exit(0)
+""", str(self.root)], QT_QPA_PLATFORM="offscreen")
+        from aov.studio.keys import ACTIONS
+        self.assertEqual(told, {tongue: {"keys": len(ACTIONS), "sizes": 1, "cut": [], "ends": [0]} for tongue in ("en", "vi", "zh-TW")})
 
     @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
     def test_what_lies_in_another_lies_in_its_middle(self):

@@ -64,25 +64,29 @@ FocusScope {
         // What is set and rendered here counts for the ticked shots, or for all of them while none is ticked; the first words of the line say which.
         Rectangle {
             id: tools
-            y: 48; width: parent.width; height: 46; color: Look.panel; visible: screen.shots.length > 0
+            readonly property real free: starts.x - 12 - (whom.x + whom.width + 22)      // between the words and the button; a narrow list has the rates in a line below
+            readonly property bool tight: rates.whole > free
+            y: 48; width: parent.width; height: tight ? 46 + rates.height + 8 : 46; color: Look.panel; visible: screen.shots.length > 0
             Rectangle { width: parent.width; height: 1; color: Look.line } Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
-            Tick { id: every; objectName: "every"; x: 11; anchors.verticalCenter: parent.verticalCenter; on: screen.ticked.length === screen.shots.length; some: screen.ticked.length > 0; says: Look.t("build.tick_all")
+            Tick { id: every; objectName: "every"; x: 11; y: 9; on: screen.ticked.length === screen.shots.length; some: screen.ticked.length > 0; says: Look.t("build.tick_all")
                 onClicked: screen.ticked = on ? [] : screen.shots.map((s) => s.name) }
             Txt { id: whom; objectName: "whom"; anchors.left: every.right; anchors.leftMargin: 6; height: 46; color: screen.ticked.length ? Look.accent : Look.text; text: screen.ticked.length ? Look.t("build.ticked", { n: screen.ticked.length }) : Look.t("build.all_shots", { n: screen.shots.length }) }
-            Row { anchors { left: whom.right; leftMargin: 22 } y: 10; spacing: 6
-                Txt { height: 26; small: true; text: Look.t("build.rate_of_all") }
-                Choice { objectName: "rates"; value: screen.common; options: [[0, Look.t("build.rate_auto")], ...screen.speeds]; onPick: (v) => screen.work.set_rate(screen.ticked, v)
+            Flow { id: rates
+                x: tools.tight ? 16 : whom.x + whom.width + 22; y: tools.tight ? 44 : 10; width: tools.tight ? tools.width - 28 : whole + 1; spacing: 6
+                readonly property real whole: ofAll.implicitWidth + 6 + speed.whole + (differ.visible ? 6 + differ.implicitWidth : 0)
+                Txt { id: ofAll; height: 26; small: true; text: Look.t("build.rate_of_all") }
+                Choice { id: speed; objectName: "rates"; value: screen.common; options: [[0, Look.t("build.rate_auto")], ...screen.speeds]; onPick: (v) => screen.work.set_rate(screen.ticked, v)
                     HoverHandler { id: over }
                     ToolTip.visible: over.hovered; ToolTip.delay: 600; ToolTip.text: Look.t("build.rate_auto_does") }
-                Txt { visible: screen.common === -1 && screen.meant.length > 0; height: 26; small: true; text: Look.t("build.rates_differ") } }
-            Key { objectName: "render"; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } go: !screen.busy && screen.todo.length > 0; enabled: screen.busy || screen.todo.length > 0
+                Txt { id: differ; visible: screen.common === -1 && screen.meant.length > 0; height: 26; small: true; text: Look.t("build.rates_differ") } }
+            Key { id: starts; objectName: "render"; anchors { right: parent.right; rightMargin: 12 } y: 8; go: !screen.busy && screen.todo.length > 0; enabled: screen.busy || screen.todo.length > 0
                 text: screen.busy ? Look.t("build.stop_rendering") : !screen.todo.length ? Look.t("build.done") : screen.ticked.length ? Look.t("build.render_ticked", { n: screen.todo.length, time: Look.minutes(screen.price) }) : Look.t("build.render_all", { time: Look.minutes(screen.price) })
                 onClicked: { if (screen.busy) screen.work.stop_render(); else screen.work.render(screen.todo.map((s) => s.name)) } }
         }
         ListView {
             id: list
             objectName: "list"
-            anchors { fill: parent; topMargin: 100; bottomMargin: 10; leftMargin: 8; rightMargin: 8 }
+            anchors { fill: parent; topMargin: 54 + tools.height; bottomMargin: 10; leftMargin: 8; rightMargin: 8 }
             clip: true; boundsBehavior: Flickable.StopAtBounds; model: screen.shots.length; spacing: 2
             readonly property real tall: Math.max(50, Math.min(112, height / Math.max(1, count) - 36))
             readonly property int cells: Math.max(4, Math.min(16, Math.round((width - 16) / (tall * 1.7 * Math.max(.5, screen.shape / 1.78)))))
@@ -98,12 +102,17 @@ FocusScope {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 background: Rectangle { color: "transparent"; border.color: row.on || row.visualFocus ? Look.accent : "transparent" }
                 contentItem: Item {
+                    id: words_
+                    readonly property real room: standing.x - 12        // how far the words at the left may go: the state is always whole, what has no room beside it is left out
                     MouseArea { anchors.fill: parent; onClicked: (e) => screen.click(row.s.name, e.modifiers) }
                     Tick { id: tick; x: 2; y: -1; on: screen.ticked.includes(row.s.name); says: Look.t(row.s.says); onClicked: screen.click(row.s.name, Qt.ControlModifier) }
-                    Txt { id: called; anchors.left: tick.right; anchors.leftMargin: 4; height: 26; text: row.s.n + " " + Look.t(row.s.says); color: row.on ? Look.accent : row.hovered ? Look.bright : Look.text }
-                    Txt { id: lasts; anchors { left: called.right; leftMargin: 12 } height: 26; small: true; text: Look.t("common.seconds", { n: row.s.long.toFixed(1) }) }
-                    Txt { anchors { left: lasts.right; leftMargin: 12 } height: 26; small: true; color: row.s.chosen ? Look.bright : Look.quiet; text: row.s.chosen ? Look.t("build.rate_chosen", { fps: row.s.wants }) : Look.t("build.rate_by_itself", { fps: row.s.wants }) }
-                    Txt { anchors { right: parent.right; rightMargin: 8 } height: 26; small: true; text: screen.says(row.s); color: ["render", "ready", "old"].includes(row.s.state) ? Look.accent : Look.quiet }
+                    Txt { id: called; anchors.left: tick.right; anchors.leftMargin: 4; width: Math.min(implicitWidth, words_.room - x); elide: Text.ElideRight; height: 26; text: row.s.n + " " + Look.t(row.s.says); color: row.on ? Look.accent : row.hovered ? Look.bright : Look.text }
+                    Txt { id: lasts; visible: x + implicitWidth <= words_.room; anchors { left: called.right; leftMargin: 12 } height: 26; small: true; text: Look.t("common.seconds", { n: row.s.long.toFixed(1) }) }
+                    Txt { id: rate; visible: lasts.visible && x + implicitWidth <= words_.room; anchors { left: lasts.right; leftMargin: 12 } height: 26; small: true; color: row.s.chosen ? Look.bright : Look.quiet
+                        readonly property string full: row.s.chosen ? Look.t("build.rate_chosen", { fps: row.s.wants }) : Look.t("build.rate_by_itself", { fps: row.s.wants })
+                        text: list.width >= 480 && x + fullWide.advanceWidth + 2 <= words_.room ? full : Look.t("build.rate_short", { fps: row.s.wants }) }
+                    TextMetrics { id: fullWide; font: rate.font; text: rate.full }
+                    Txt { id: standing; anchors { right: parent.right; rightMargin: 8 } height: 26; small: true; text: screen.says(row.s); color: ["render", "ready", "old"].includes(row.s.state) ? Look.accent : Look.quiet }
                     Strip {
                         x: 8; y: 26; width: parent.width - 16; height: list.tall
                         needle: row.s.state === "render" ? row.s.done / row.s.count : -1
@@ -131,8 +140,8 @@ FocusScope {
                 id: words
                 x: 16; y: 12; width: parent.width - 32; spacing: 12
                 Item { width: parent.width; height: 28
-                    Txt { height: 28; head: true; text: screen.shot ? Look.t(screen.shot.says) : "" }
-                    Txt { anchors.right: parent.right; height: 28; small: true; text: screen.shot ? screen.says(screen.shot) : "" } }
+                    Txt { width: Math.min(implicitWidth, stands.x - 12); elide: Text.ElideRight; height: 28; head: true; text: screen.shot ? Look.t(screen.shot.says) : "" }
+                    Txt { id: stands; anchors.right: parent.right; height: 28; small: true; text: screen.shot ? screen.says(screen.shot) : "" } }
                 Item { id: seat; width: parent.width; height: Math.min(screen.height - 260, width / screen.shape) + 38 }
                 Rectangle { x: -16; width: care.width; height: 1; color: Look.line }
                 Txt { head: true; height: 26; text: Look.t("build.change_it_in_3d") }
