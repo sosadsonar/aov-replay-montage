@@ -170,7 +170,8 @@ NDK) is in `aov/core/machine.py`. The start of the app is tried on Windows and m
   that is worn. `other_model` in `replay_montage.py` does the same; before, he lost his skin whenever he mounted. It also concerned Liliana, Dirak, Zill, Edras, Krixi and others.
   Some models still cannot be loaded, among them Billow's shark: the hero keeps the own body there.
 - **Flowborn wears the player's own clothes** (`aov/scene/flowborn.py`): sex and parts come from the replay, each part is a prefab, and all share one skeleton. A flag or wings hang on
-  `Slot_Backgear_B`; hats, masks and things for the back exist once for both sexes. `BODIES` 6 marks the clips made since. The colour of the skin is not read.
+  `Slot_Backgear_B`; hats, masks and things for the back exist once for both sexes. The colour of the skin is that of the match, which is a
+  shade of grey over the painted skin and not the colour shown in the closet. `BODIES` 7 marks the clips made since.
 - **Skin weights.** For compressed meshes, Unity stores three weights in units of 1/31 and leaves the fourth implicit.
   UnityPy 1.25.4 can return `1 - sum` for the fourth weight with the sum still in integer units. The model and effect readers
   recover `(31 - sum) / 31` before normalization when they see that pattern. Re-export affected scenes to update old files.

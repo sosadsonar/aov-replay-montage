@@ -3,8 +3,10 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import queue
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -56,6 +58,29 @@ def serve(states):
                     line.sendall(b"FAIL0002no")
                 return line.close()
         except (OSError, ValueError):
+            pass
+
+    def wait():
+        while True:
+            threading.Thread(target=answer, args=[door.accept()[0]], daemon=True).start()
+    threading.Thread(target=wait, daemon=True).start()
+    return door.getsockname()[1]
+
+
+def plugged():
+    """A phone that lets everybody in, for "adb connect"; returns its port."""
+    door = socket.create_server(("127.0.0.1", 0))
+    said = b"device::ro.product.name=x;ro.product.model=x;ro.product.device=x;features=cmd"
+
+    def answer(line):
+        try:
+            while len(head := line.recv(24, socket.MSG_WAITALL)) == 24:
+                word, _, _, size, _, _ = struct.unpack("<6I", head)
+                if size:
+                    line.recv(size, socket.MSG_WAITALL)
+                if word == 0x4e584e43:                   # CNXN
+                    line.sendall(struct.pack("<6I", word, 0x01000000, 4096, len(said), sum(said), word ^ 0xffffffff) + said)
+        except OSError:
             pass
 
     def wait():
@@ -126,6 +151,43 @@ class WindowsTests(unittest.TestCase):
             self.assertEqual([next(states) for _ in range(4)], ["", "authorizing", "unauthorized", "device"])
             states.close()
             self.assertEqual(device.shell("cat file"), HELD)
+
+    @unittest.skipUnless(shutil.which("adb"), "needs adb.exe")
+    def test_adbs_own_server_is_started_and_started_again(self):
+        """Nothing here is made up but the phone: no server runs when the watch begins, and later somebody ends the one it has started."""
+        from aov.core import device
+        with socket.create_server(("127.0.0.1", 0)) as door:
+            port = door.getsockname()[1]
+        said, over = queue.Queue(), threading.Event()
+
+        def listen():
+            for state in device.watch(wait=.2):
+                said.put(state)
+                if over.is_set():
+                    return
+
+        def started():                                   # by the watch: nobody has called adb.exe
+            for _ in range(300):
+                try:
+                    return socket.create_connection(("127.0.0.1", port), 1).close()
+                except OSError:
+                    time.sleep(.1)
+            self.fail("adb's server was not started")
+        adb = lambda *words: subprocess.run(["adb", *words], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        with mock.patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(port)}):
+            ear = threading.Thread(target=listen, daemon=True)
+            ear.start()
+            self.assertEqual(said.get(timeout=60), "")
+            for last in (False, True):
+                started()
+                adb("connect", f"127.0.0.1:{plugged()}")
+                while (state := said.get(timeout=30)) != "device":
+                    self.assertIn(state, ("", "offline", "connecting", "authorizing"))
+                if last:
+                    over.set()
+                adb("kill-server")
+                self.assertEqual(said.get(timeout=30), "")
+            ear.join(10)
 
     @unittest.skipUnless(shutil.which("adb"), "needs adb.exe")
     def test_a_phone_is_found_and_no_other_window_opens(self):

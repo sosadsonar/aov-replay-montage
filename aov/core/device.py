@@ -13,6 +13,7 @@ from pathlib import Path
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import tarfile
 import threading
@@ -20,6 +21,7 @@ import time
 
 ON_PHONE = "ANDROID_ROOT" in os.environ
 TRANSLATED = os.name == "nt"                             # adb.exe writes every "\n" as "\r\n", in the bytes of a file too (seen with 37.0.3)
+START = 30                                               # s that adb gets to start its server
 
 
 def _run(argv, timeout):
@@ -151,38 +153,58 @@ def sync(source, target, names, held_only=False, log=print):
     return [r[0] for r in fetch]
 
 
-def _take(pipe, count):
-    """count bytes as adb's server sent them, fewer when it ends. adb.exe puts a "\r" before each line end and does not count it; nothing else here has one."""
+def _server():
+    """A line to adb's server, which is started when there is none. adb.exe only starts it, and gets START seconds for that: what the server says is
+    read from itself, so nothing that adb.exe does with its output or with the server it has started can keep it back."""
+    spec = os.environ.get("ADB_SERVER_SOCKET", "")
+    host, _, port = spec[4:].rpartition(":") if spec.startswith("tcp:") else ("", "", "")
+    place = (host or os.environ.get("ANDROID_ADB_SERVER_ADDRESS") or "127.0.0.1", int(port or os.environ.get("ANDROID_ADB_SERVER_PORT") or 5037))
+    try:
+        return socket.create_connection(place, 5)
+    except OSError:
+        try:
+            subprocess.run(["adb", "start-server"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=START)
+        except subprocess.TimeoutExpired:
+            pass                                         # the server may be there all the same
+        return socket.create_connection(place, 5)
+
+
+def _take(line, count):
     out = b""
-    while len(out) < count and (part := pipe.read(count - len(out))):
-        out += part.replace(b"\r", b"")
+    while len(out) < count:
+        if not (part := line.recv(count - len(out))):
+            raise OSError("adb's server has ended")
+        out += part
     return out
+
+
+def _phones(line):
+    """The rows "<serial>\t<state>" of all phones, now and at every change."""
+    line.sendall(b"0012host:track-devices")              # each message has its length before it, in hex
+    if _take(line, 4) != b"OKAY":
+        raise OSError("this is not adb's server")
+    line.settimeout(None)                                # the next change may be hours away
+    while True:
+        yield _take(line, int(_take(line, 4), 16)).decode(errors="replace").splitlines()
 
 
 def watch(wait=3):
     """adb's word for the phone, now and at every change: "device" can be read, "unauthorized" waits for a tap on its screen, "" is none.
 
-    adb pushes the changes, nothing is asked again and again. Without adb, or when its server ends, it is started again after wait seconds."""
+    adb's server pushes the changes, nothing is asked again and again. Without adb, or when the server ends, it is tried again after wait seconds."""
     if ON_PHONE:
         yield "device"
         return
     last = None
     while True:
-        run = None
         try:
-            run = subprocess.Popen(["adb", "track-devices"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            while len(size := _take(run.stdout, 4)) == 4:       # the length in hex, then "<serial>\t<state>" lines
-                rows = _take(run.stdout, int(size, 16)).decode(errors="replace").splitlines()
-                if rows != last:                             # another phone counts as a change too
-                    last, states = rows, [row.partition("\t")[2] for row in rows]
-                    yield "device" if "device" in states else states[0] if states else ""
+            with _server() as line:
+                for rows in _phones(line):
+                    if rows != last:                     # another phone counts as a change too
+                        last, states = rows, [row.partition("\t")[2] for row in rows]
+                        yield "device" if "device" in states else states[0] if states else ""
         except (OSError, ValueError):
             pass
-        finally:
-            if run:
-                run.kill()
-                run.stdout.close()
-                run.wait()
         if last != []:
             last = []
             yield ""

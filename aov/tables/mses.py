@@ -1,5 +1,20 @@
 """Rows of the game's MSES configuration tables, as raw bytes."""
 import struct
+import zipfile
+
+from aov import paths
+
+
+def kept(*names):
+    """{file name: its bytes} of the unpacked tables of the game, as far as they are here."""
+    out = {}
+    for archive in (paths.DECODED_ZIP, paths.SMALL_ZIP):
+        if archive.exists():
+            with zipfile.ZipFile(archive) as files:
+                for name in files.namelist():
+                    if (last := name.rpartition("/")[2]) in names and last not in out:
+                        out[last] = files.read(name)
+    return out
 
 
 def table_rows(data):

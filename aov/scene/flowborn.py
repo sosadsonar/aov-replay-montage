@@ -1,17 +1,21 @@
 """Flowborn's body. This hero has no prefab: the player puts it together, so the game keeps heads, hair, clothes and weapons
 apart (assetbundle/dimension) and joins them on one skeleton. FlowbornRig does the same with what the player wore, which the replay says (worn).
 """
+import functools
 import itertools
 import re
 import struct
 import types
 
 from aov.scene import hero_model as hm
+from aov.tables.mses import kept, table_rows
 
 HEROES = {581: ("Tank01", "12"), 582: ("Mage01", "14"), 584: ("Marksman01", "13")}        # hero: (clips, weapon)
 STARTER = 50_000_001, 20_000_000, 10_000_000             # clothes, head and hair everyone starts with; a part is written as in worn(), here without the sex
 KINDS = {1: "Hair", 2: "Head", 3: "Upperbody", 4: "Lowerbody", 5: "Onesie", 6: "Headgear", 8: "Mask", 9: "Backgear", 11: "Bracelet", 16: "Facemodel"}
 MALE, FEMALE = 1, 2
+PLAIN = 1                                                 # the colour of the skin as it is painted
+UNSAID = FEMALE, (), PLAIN
 HAND, BACK = "Root/Slot_Hand_R", "Root/Slot_Backgear_B"
 # The bundles of the parts do not tell how their objects are laid out; those of any other hero do.
 TEACHERS = ("assetbundle/battle/hero/528_damo_battle_base_low.assetbundle",
@@ -19,7 +23,7 @@ TEACHERS = ("assetbundle/battle/hero/528_damo_battle_base_low.assetbundle",
 
 
 def worn(message):
-    """[(place in the message, (MALE or FEMALE, the parts worn))] of the ten players in their order, out of the message that opens a replay.
+    """[(place in the message, (MALE or FEMALE, the parts worn, the colour of the skin))] of the ten players in their order, out of the message that opens a replay.
 
     The message is long and its grammar the game's, so what is looked for is the one shape that nothing else in it has: an empty name, the number of an outfit,
     a count and as many pairs of place and part, two more numbers, the sex, the colour of the skin, a number and an address. A part is written
@@ -39,18 +43,18 @@ def worn(message):
         if upper > 99_999 or face > 99_999 or sex not in (MALE, FEMALE) or colour > 20 or address[-1:] != b"\0" or not all(32 < c < 127 for c in address[:-1]):
             continue
         if all(p // 10_000_000 in KINDS and p // 1_000_000 % 10 == sex for p in parts):
-            found.append((at, (sex, tuple(parts))))
+            found.append((at, (sex, tuple(parts), colour)))
     return found
 
 
 def of_player(message, at):
     """What the player wears whose record begins at this place of the message; the female starter when it does not say."""
-    return next((wear for place, wear in worn(message) if place > at), (FEMALE, ()))
+    return next((wear for place, wear in worn(message) if place > at), UNSAID)
 
 
 def dressing(wear):
     """All parts of a body. The replay lists everything but what goes without saying: those of the start, and a head when nothing covers it."""
-    sex, parts = wear
+    sex, parts, _ = wear
     parts = list(parts) or [p + sex * 1_000_000 for p in STARTER]
     kinds = {p // 10_000_000 for p in parts}
     if not kinds & {2, 6}:
@@ -58,6 +62,31 @@ def dressing(wear):
     if not kinds & {3, 4, 5}:
         parts.append(50_000_001 + sex * 1_000_000)
     return parts
+
+
+def read_colours(table):
+    """{number: (red, green, blue), each up to 1} of ResDimensionSkinColor. A row has two: that of the closet, which is what the player picks from, and that of the match."""
+    out = {}
+    for row in table_rows(table):
+        closet, = struct.unpack_from("<I", row, 1)
+        size, = struct.unpack_from("<I", row, 5 + closet)
+        out[row[0]] = tuple(v / 255 for v in bytes.fromhex(row[9 + closet:8 + closet + size].decode()))
+    return out
+
+
+@functools.lru_cache(1)
+def tables():
+    """(the colours, {part: number of the colour it brings along}); a few faces come with a colour of their own (bBindSkin, the end of a row)."""
+    found = kept("ResDimensionSkinColor.bytes", "ResDimensionPart.bytes")
+    return (read_colours(found["ResDimensionSkinColor.bytes"]) if "ResDimensionSkinColor.bytes" in found else {},
+            {struct.unpack_from("<I", row)[0]: row[-1] for row in table_rows(found["ResDimensionPart.bytes"]) if row[-1]} if "ResDimensionPart.bytes" in found else {})
+
+
+def skin_colour(wear):
+    """What the game's BattleDimensionHeroModelLoader.ChangeSkinColor gives the shader as _SkinColor; None changes nothing."""
+    colours, bound = tables()
+    found = colours.get(next((bound[p] for p in wear[1] if p in bound), wear[2]))
+    return None if found == (1, 1, 1) else found
 
 
 class Joint:
@@ -92,9 +121,9 @@ class Joint:
 
 
 class FlowbornRig(hm.HeroRig):
-    def __init__(self, store, hero_id, skin_id, dictionary, lod=1, wear=(FEMALE, ())):
-        """wear: the sex and the parts of one player, as worn() reads them."""
-        self.hero_id, self.skin_id = hero_id, skin_id
+    def __init__(self, store, hero_id, skin_id, dictionary, lod=1, wear=UNSAID):
+        """wear: the sex, the parts and the colour of one player, as worn() reads them."""
+        self.hero_id, self.skin_id, self.skin_tint = hero_id, skin_id, skin_colour(wear)
         self.clip_set, weapon = HEROES[hero_id]
         male = wear[0] == MALE
         sex, number = ("M", 101) if male else ("F", 102)

@@ -1,11 +1,14 @@
 """Finding a new build's addresses and names, and choosing its lab; no game files needed."""
+import contextlib
 import os
 import hashlib
 import json
 from pathlib import Path
+import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -204,25 +207,52 @@ class Phone(unittest.TestCase):
                 self.assertEqual(self.copy(), ["RecentRecords/1.abc"])
             self.assertEqual((self.here / "RecentRecords/1.abc").read_bytes(), held)
             (self.here / "RecentRecords/1.abc").unlink()
-        rows = ["", "abcd1234\tauthorizing\n", "abcd1234\tunauthorized\n", "abcd1234\tdevice\n"]          # the number starts as a length could
-        (self.home / "pushed").write_bytes("".join(f"{len(r):04x}{r}" for r in rows).encode().replace(b"\n", b"\r\n"))
-        (self.home / "adb").write_text(f"#!/bin/sh\ncat '{self.home}/pushed'\n")
-        with mock.patch.dict(os.environ, self.world):
-            states = device.watch(wait=0)
-            self.assertEqual([next(states) for _ in range(4)], ["", "authorizing", "unauthorized", "device"])
-            states.close()
+
+    def server(self, rows, port=0):
+        """An adb server that pushes these rows to everybody who asks, a byte at a time, and then hangs up; returns its port."""
+        door = socket.create_server(("127.0.0.1", port))
+        self.addCleanup(door.close)
+
+        def wait():
+            while True:
+                try:
+                    line = door.accept()[0]
+                except OSError:
+                    return
+                with line, contextlib.suppress(OSError):                        # the one who asked may be gone before the end
+                    if line.recv(99) == b"0012host:track-devices":
+                        for byte in "OKAY" + "".join(f"{len(r):04x}{r}" for r in rows):
+                            line.sendall(byte.encode())
+        threading.Thread(target=wait, daemon=True).start()
+        return door.getsockname()[1]
 
     def test_plugged_in_allowed_and_pulled(self):
         rows = ["", "7\tunauthorized\n", "7\tdevice\n", "7\tdevice\n", "7\tdevice\n8\toffline\n", "", "7\tdevice\n"]
-        pushed = "".join(f"{len(r):04x}{r}" for r in rows)
-        (self.home / "adb").write_text(f"#!/bin/sh\nprintf '%s' '{pushed}'\n")       # then adb's server ends
-        with mock.patch.dict(os.environ, self.world):
+        with mock.patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(self.server(rows))}):
             states = device.watch(wait=0)
             self.assertEqual([next(states) for _ in range(8)], ["", "unauthorized", "device", "device", "", "device", "", "unauthorized"])
             states.close()
-        with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere")}):
+
+    def test_adb_only_starts_its_server(self):
+        """Also one that does not come to an end with it; and without adb there is no phone, but no crash."""
+        with socket.create_server(("127.0.0.1", 0)) as door:
+            port = door.getsockname()[1]                                        # nobody listens there any more
+        asked = []
+
+        def run(argv, timeout, **how):
+            asked.append(argv)
+            self.server(["7\tdevice\n"], port)
+            raise subprocess.TimeoutExpired(argv, timeout)
+        with mock.patch.dict(os.environ, {"ADB_SERVER_SOCKET": f"tcp:127.0.0.1:{port}"}), mock.patch.object(subprocess, "run", run):
             states = device.watch(wait=0)
-            self.assertEqual(next(states), "")                                  # no adb: no phone, and no crash
+            self.assertEqual([next(states) for _ in range(3)], ["device", "", "device"])
+            states.close()
+        self.assertEqual(asked, [["adb", "start-server"]])
+        with socket.create_server(("127.0.0.1", 0)) as door:
+            port = door.getsockname()[1]
+        with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere"), "ANDROID_ADB_SERVER_PORT": str(port)}):
+            states = device.watch(wait=0)
+            self.assertEqual(next(states), "")
             states.close()
 
 

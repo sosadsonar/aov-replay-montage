@@ -2,6 +2,13 @@
 
 What changed for those who use the app. The numbers are those of the [releases](https://github.com/sosadsonar/aov-replay-montage/releases).
 
+## 0.1.1
+
+- **Flowborn has the skin tone the player chose**, as the match shows it.
+- The app asks adb's server itself which phone is connected, instead of reading what the adb program prints, and starts that server when there is none. On one Windows computer the app went on saying "No phone" with the phone plugged in. The cause is not found yet, so this may or may not cure it. If you see it too, run `adb kill-server` while the app is open and tell us what `adb devices` says before and after.
+
+**Tiếng Việt.** Flowborn hiện đúng màu da người chơi đã chọn. App hỏi thẳng server của adb xem điện thoại nào đang cắm và tự bật server khi chưa có. Trên một máy Windows, app vẫn báo "Chưa có điện thoại" dù đã cắm máy; nguyên nhân chưa tìm ra nên bản này có thể chưa sửa được. Nếu bạn cũng gặp, hãy chạy `adb kill-server` khi app đang mở và cho chúng tôi biết `adb devices` hiện gì trước và sau đó.
+
 ## 0.1.0
 
 The first release: the desktop app for Linux, Windows and, on trial, macOS.

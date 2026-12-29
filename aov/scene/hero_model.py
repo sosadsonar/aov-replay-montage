@@ -321,8 +321,8 @@ PICTURES = "_MainTex", "_BaseMap", "_Albedo", "_AlbedoMap", "_MainTex1", "_Detai
 OWN = PICTURES[:4]                                       # those that make a surface; the others also carry light that only scrolls over one
 
 
-def add_material(scene, index, pointer):
-    """The number of the material in the scene; None for a part that has none."""
+def add_material(scene, index, pointer, skin=None):
+    """The number of the material in the scene; None for a part that has none. skin: the colour (red, green, blue) for bare skin, where a material says what is skin."""
     if pointer is None:
         return None
     material, _ = index.get(pointer, "Material")
@@ -341,6 +341,9 @@ def add_material(scene, index, pointer):
             png = decode_texture(texture, tail)
             if where == "_AlbedoMap":
                 png = tinted(png, dict(material.m_SavedProperties.m_Colors).get("_AlbedoColor"))
+            if skin and "_SkinMaskTex" in slots and dict(material.m_SavedProperties.m_Floats).get("_SkinColorON"):
+                mask, tail = index.get(slots["_SkinMaskTex"].m_Texture, "Texture2D")
+                png = skinned(png, decode_image(mask.read(), tail), skin)
         except ValueError:
             # Texture in an unreadable sibling or a mismatched stream: keep
             # the mesh with a plain material instead of dropping the hero.
@@ -375,6 +378,17 @@ def tinted(png, colour):
         bands = picture.convert("RGBA").split()
         rows = [band.point([min(255, round(k * share)) for k in range(256)]) for band, share in zip(bands, (colour.r, colour.g, colour.b))]
         Image.merge("RGBA", (*rows, bands[3])).save(out, format="PNG")
+    return out.getvalue()
+
+
+def skinned(png, mask, colour):
+    """The picture times the colour where the mask is white."""
+    out = io.BytesIO()
+    with Image.open(io.BytesIO(png)) as picture:
+        pixels = np.asarray(picture.convert("RGBA"), dtype=np.float64)
+        share = np.asarray(mask.convert("RGB").getchannel("R").resize(picture.size, Image.Resampling.BILINEAR), dtype=np.float64)[..., None] / 255
+        factor = np.concatenate([1 + share * (np.asarray(colour) - 1), np.ones_like(share)], axis=2)
+        Image.fromarray(np.round(pixels * factor).clip(0, 255).astype(np.uint8)).save(out, format="PNG")
     return out.getvalue()
 
 
@@ -615,10 +629,10 @@ def skeleton(path):
 def load(store, hero_id, skin_id, dictionary, lod=3, level=(0, ()), wear=None):
     """The body of a hero in a skin. A skin this install lacks or cannot read wears the hero's own look instead;
     rig.stand_in then says why, otherwise it is None. level: of a skin that evolves, as evolved.worn gives it.
-    wear: sex and clothes of a Flowborn, as flowborn.worn gives them."""
-    from aov.scene.flowborn import FEMALE, HEROES, FlowbornRig
+    wear: sex, clothes and skin colour of a Flowborn, as flowborn.worn gives them."""
+    from aov.scene.flowborn import HEROES, UNSAID, FlowbornRig
     if hero_id in HEROES:
-        return FlowbornRig(store, hero_id, skin_id, dictionary, lod, wear or (FEMALE, ()))
+        return FlowbornRig(store, hero_id, skin_id, dictionary, lod, wear or UNSAID)
     _, info = actor_info(store, hero_id, dictionary)
     first = next((PurePosixPath(p).name for p in info.get("ArtPrefabLOD") or [] if p), "")
     owner = re.match(r"\d{3}", first)
@@ -642,6 +656,7 @@ class HeroRig:
     """A hero prefab added to a glTF scene with TRS nodes for every transform."""
 
     stand_in = None                                      # why another look is worn than the one asked for
+    skin_tint = None                                     # a colour for bare skin, which only Flowborn has
 
     def __init__(self, store, hero_id, skin_id, dictionary, lod=3, level=(0, ())):
         self.hero_id, self.skin_id = hero_id, skin_id
@@ -978,7 +993,7 @@ class HeroRig:
 
     def _add_skinned(self, scene, renderer, by_path_id, root_node, name):
         mesh = read_mesh(self.index.get(renderer.m_Mesh, "Mesh"))
-        materials = [add_material(scene, self.index, m) for m in coats(self.index, renderer, len(mesh.m_SubMeshes))]
+        materials = [add_material(scene, self.index, m, self.skin_tint) for m in coats(self.index, renderer, len(mesh.m_SubMeshes))]
         primitives = skinned_primitives(scene, renderer, mesh, materials)
         binds = np.asarray([[[getattr(m, f"e{i}{j}") for j in range(4)] for i in range(4)]
                             for m in mesh.m_BindPose])

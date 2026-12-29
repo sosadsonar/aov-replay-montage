@@ -8,9 +8,8 @@ the player has switched that feature on.
 import functools
 import re
 import struct
-import zipfile
 
-from aov import paths
+from aov.tables.mses import kept
 
 REPLACE = 20                    # RES_SKIN_WAKE_FEATURE_CONTENT_PREFAB_REPLACE
 TOP = 5
@@ -44,13 +43,7 @@ def read(conditions, replacements):
 
 @functools.lru_cache(1)
 def table():
-    wanted = {}
-    for archive in (paths.DECODED_ZIP, paths.SMALL_ZIP):
-        if archive.exists():
-            with zipfile.ZipFile(archive) as files:
-                for name in files.namelist():
-                    if name.endswith(("/SkinWakeCondition.bytes", "/ResComponentPrefabReplace.bytes")):
-                        wanted.setdefault(name.rsplit("/", 1)[-1], files.read(name))
+    wanted = kept("SkinWakeCondition.bytes", "ResComponentPrefabReplace.bytes")
     return read(wanted["SkinWakeCondition.bytes"], wanted["ResComponentPrefabReplace.bytes"]) if len(wanted) == 2 else {}
 
 
