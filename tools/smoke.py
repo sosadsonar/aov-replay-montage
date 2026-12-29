@@ -19,10 +19,12 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
 
 def libraries():
-    import certifi, cv2, PIL.Image, scipy.signal, texture2ddecoder, UnityPy, zstandard                       # noqa: E401, F401
+    import certifi, cv2, PIL.Image, scipy.signal, texture2ddecoder, UnityPy                                 # noqa: E401, F401
     from compression import zstd                                                                              # noqa: F401
     from aov import paths
     here = Path(sys.prefix).resolve().parent
+    strange = [name for name, one in sys.modules.items() if getattr(one, "__file__", None) and not Path(one.__file__).resolve().is_relative_to(here) and name != "__main__"]
+    assert not strange, f"taken from this computer, not from the package: {strange[:5]}"
     assert paths.REPO.is_relative_to(here), f"{paths.REPO} is not the copy in {here}"
 
 

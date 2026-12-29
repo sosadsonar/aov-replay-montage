@@ -10,5 +10,7 @@ _FETCHED = Path(os.environ.get("AOV_LAB", Path.home() / "aov-lab")) / "tools" / 
 _known = os.environ.get("PATH", "").split(os.pathsep)
 os.environ["PATH"] = os.pathsep.join([*([str(_OWN)] if _OWN.is_dir() and str(_OWN) not in _known else []), *_known,
                                       *([str(_FETCHED)] if str(_FETCHED) not in _known else [])])
+if _OWN.is_dir():
+    os.environ.setdefault("PYTHONNOUSERSITE", "1")       # a packaged copy uses its own libraries only, also in the commands it starts
 if os.name == "nt":
     os.environ.setdefault("PYTHONUTF8", "1")             # for the commands that are started from here; the files of the lab are all UTF-8

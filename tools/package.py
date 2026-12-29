@@ -45,6 +45,9 @@ It holds no file of the game. A fan project, not tied to Garena or Tencent.
 """
 
 
+os.environ["PYTHONNOUSERSITE"] = "1"                     # what else lies on this computer must not hide that something is missing
+
+
 def run(*words, **how):
     print("+", *words, flush=True)
     return subprocess.run([str(w) for w in words], check=True, **how)
@@ -118,7 +121,7 @@ def appimage(tree, out, version, work):
 
 
 def installer(tree, out, version, work):
-    (tree / "aov.cmd").write_text('@"%~dp0python\\python.exe" -X utf8 -m %*\r\n', newline="")
+    (tree / "aov.cmd").write_text('@"%~dp0python\\python.exe" -s -X utf8 -m %*\r\n', newline="")
     number = ".".join((re.findall(r"\d+", version) + ["0"] * 3)[:3]) if version[:1].isdigit() else "0.0.0"
     (work / "setup.iss").write_text(f"""[Setup]
 AppId=AoVMontage
@@ -140,9 +143,9 @@ Type: filesandordirs; Name: "{{app}}\\python"
 [Files]
 Source: "{tree}\\*"; DestDir: "{{app}}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
-Name: "{{userprograms}}\\AoV Montage"; Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"
+Name: "{{userprograms}}\\AoV Montage"; Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-s -X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"
 [Run]
-Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"; Description: "AoV Montage"; Flags: nowait postinstall skipifsilent
+Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-s -X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"; Description: "AoV Montage"; Flags: nowait postinstall skipifsilent
 """, encoding="utf-8")
     compiler = shutil.which("iscc") or next((str(p) for p in Path("C:/Program Files (x86)").glob("Inno Setup */ISCC.exe")), None)
     if not compiler:

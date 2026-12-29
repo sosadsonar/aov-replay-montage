@@ -33,3 +33,4 @@ jobs:
         env:
           AOV_SKILL: ${{ github.workspace }}/skill-builder
           LIBGL_ALWAYS_SOFTWARE: "1"
+          QT_QPA_PLATFORM: offscreen
