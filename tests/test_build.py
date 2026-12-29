@@ -240,7 +240,7 @@ class Phone(unittest.TestCase):
             asked.append(argv[2])
             return subprocess.CompletedProcess(argv, 0, about[argv[2]].encode(), b"")
         asked = []
-        world = {k: v for k, v in os.environ.items() if k != "ANDROID_SERIAL"} | {"ANDROID_ADB_SERVER_PORT": str(self.server([rows]))}
+        world = {k: v for k, v in os.environ.items() if k != "ANDROID_SERIAL"} | {"ANDROID_ADB_SERVER_PORT": str(self.server(rows if isinstance(rows, list) else [rows]))}
         device._adb.cache_clear()
         self.addCleanup(device._adb.cache_clear)
         with mock.patch.dict(os.environ, world, clear=True), mock.patch.object(subprocess, "run", run):
@@ -252,6 +252,7 @@ class Phone(unittest.TestCase):
     def test_one_of_several_phones_is_read(self):
         game, none = "package:/data/app/base.apk\n", ""
         self.assertEqual(self.several("emulator-5554\toffline\n7\tdevice\n", {}), (("adb", "-s", "7"), []))       # nobody has to be asked
+        self.assertEqual(self.several(["", "7\toffline\n", "7\tdevice\n"], {}), (("adb", "-s", "7"), []))               # the server has just started
         both = "emulator-5554\tdevice\n7\tdevice\n"
         self.assertEqual(self.several(both, {"emulator-5554": "E\nTab\n" + none, "7": "7\nPhone\n" + game})[0], ("adb", "-s", "7"))
         self.assertEqual(self.several(both, {"emulator-5554": "E\r\nTab\r\n" + game, "7": "7\r\nPhone\r\n" + game})[0],

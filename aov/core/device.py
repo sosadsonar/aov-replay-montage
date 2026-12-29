@@ -27,6 +27,7 @@ import time
 ON_PHONE = "ANDROID_ROOT" in os.environ
 TRANSLATED = os.name == "nt"                             # adb.exe writes every "\n" as "\r\n", in the bytes of a file too (seen with 37.0.3)
 START = 30                                               # s that adb gets to start its server
+SETTLE = 3                                               # s that a phone gets to be let in: a server that has just started does not know it yet
 PACKAGE = "com.garena.game.kgvn"
 STATES = "device", "unauthorized", "authorizing", "connecting"           # what is said when there are several: the one that is nearest to being read
 
@@ -185,12 +186,12 @@ def _take(line, count):
     return out
 
 
-def _phones(line):
-    """The rows "<serial>\t<state>" of all phones, now and at every change."""
+def _phones(line, patience=None):
+    """The rows "<serial>\t<state>" of all phones, now and at every change; TimeoutError when none comes for patience seconds."""
     line.sendall(b"0012host:track-devices")              # each message has its length before it, in hex
     if _take(line, 4) != b"OKAY":
         raise OSError("this is not adb's server")
-    line.settimeout(None)                                # the next change may be hours away
+    line.settimeout(patience)                            # the next change may be hours away
     while True:
         yield _take(line, int(_take(line, 4), 16)).decode(errors="replace").splitlines()
 
@@ -222,11 +223,15 @@ def _adb():
     """The beginning of every command to the phone. adb alone refuses to choose, and counts those that are offline too."""
     if os.environ.get("ANDROID_SERIAL"):
         return ("adb",)                                  # it reads that itself
+    rows, end = None, time.monotonic() + SETTLE
     try:
         with _server() as line:
-            rows = next(_phones(line))
+            for rows in _phones(line, SETTLE):
+                if any(row.endswith("\tdevice") for row in rows) or time.monotonic() > end:
+                    break
     except (OSError, ValueError):
-        return ("adb",)                                  # which says what is wrong
+        if rows is None:
+            return ("adb",)                              # which says what is wrong
     found = _usable(rows)
     if not found:
         raise OSError("no phone: " + (", ".join(row.replace("\t", " is ") for row in rows) or "adb sees none"))
