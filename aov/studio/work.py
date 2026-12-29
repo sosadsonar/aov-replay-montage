@@ -13,7 +13,7 @@ import signal
 import sys
 import time
 
-from PySide6.QtCore import Property, QObject, QProcess, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
 from aov import __version__, paths
@@ -32,7 +32,7 @@ SHARE = re.compile(r"^(?:PICTURE|PART) (\d+)/(\d+)")
 NUMBERED = re.compile(r"^(\d{5})(\..*)$")
 PLAYED = re.compile(r"^game (\d+) s")
 STEP = re.compile(r"^== (.+)$")                         # of aov.update
-PLUGGED = re.compile(r"^phone: (.+)$")
+PLUGGED, SEVERAL = re.compile(r"^phone: (.+)$"), re.compile(r"^phones: (.+)$")
 PHONE = {"device": "yes", "none": "no", "unauthorized": "ask", "authorizing": "look", "connecting": "look"}     # adb's words; any other: "blind"
 VIDEOS = ".mp4", ".mov", ".mkv", ".webm"
 LICENCE = "https://github.com/sosadsonar/aov-replay-montage/blob/main/LICENSE"
@@ -86,8 +86,13 @@ class Job(QObject):
         self.process.finished.connect(self.finish)
         self.process.errorOccurred.connect(lambda e: e == QProcess.ProcessError.FailedToStart and self.finish(-1))
 
-    def start(self):
+    def start(self, phone=""):
+        """phone: the one its adb commands go to, when there are several."""
         self.state, self.begun = "run", time.monotonic()
+        if phone:
+            world = QProcessEnvironment.systemEnvironment()
+            world.insert("ANDROID_SERIAL", phone)
+            self.process.setProcessEnvironment(world)
         program, *words = [sys.executable, "-u", "-m", *self.words]
         if self.heavy:                                   # when memory runs out, it falls alone: the window goes on
             program, *words = machine.apart([program, *words])
@@ -173,6 +178,7 @@ class Work(QObject):
         self.vain = set()                                # scenes that were built since the film was opened
         self.kept_old, self.anew = set(), set()          # clips that stay as an older version made them, for what was rendered from them; those that shall be made again all the same
         self.tries, self.asked_phone, self.looks = 0, False, 0       # asked_phone: its list is known
+        self.phones = []                                 # those that can be read; get_phone() is the one that is
         self.found, self.doing = [], ""                  # the programs that are needed (aov.core.tools); what aov.update is at
         self.lacks = {"files": [], "phone": False}       # files of the game without which no replay can be played (aov.replay.matches)
         self._chosen, self._fight, self.film, self.takes, self.bench = [], 0, None, None, None
@@ -280,7 +286,7 @@ class Work(QObject):
         for job in sorted(self.jobs, key=lambda j: not (j.kind == "scene" and j.name == seen)):         # the scene one waits for goes before the others
             if job.state == "queue" and (free or not job.heavy):
                 free = free and not job.heavy
-                job.start()
+                job.start(self.get_phone())
         self.worked.emit()
 
     def after(self, job):
@@ -371,6 +377,8 @@ class Work(QObject):
 
     def plug(self, _, text):
         """A phone was plugged in, allowed on its screen, or unplugged: a line of aov.core.device."""
+        if found := SEVERAL.match(text):
+            self.phones = json.loads(found[1])           # the line about the state comes right after it
         if not (found := PLUGGED.match(text)):
             return
         self.phone, self.tries, self.asked_phone = PHONE.get(found[1], "blind"), 0, False
@@ -382,6 +390,20 @@ class Work(QObject):
             self.peek()
         else:
             self.show([r for r in self.rows if r["here"]], whole=True)
+
+    def get_phone(self):
+        """The serial of the phone that is read: the one that was chosen, as long as it is there."""
+        serials = [p["serial"] for p in self.phones]
+        return self.kept["phone"] if self.kept.get("phone") in serials else serials[0] if serials else ""
+
+    @Slot(str)
+    def use_phone(self, serial):
+        if serial == self.get_phone() or self.busy("fetch") or self.busy("game"):
+            return
+        self.kept["phone"] = serial
+        self.keep()
+        self.show([r for r in self.rows if r["here"]], whole=True)               # the replays of the other one are not on this one
+        self.plug(None, "phone: device")
 
     def peek(self):
         """The replays that are on the phone only."""
@@ -1149,6 +1171,8 @@ class Work(QObject):
     preparing_step = Property(str, lambda self: self.doing, notify=worked)
     needs_phone = Property(bool, lambda self: self.lacks["phone"], notify=listed)
     phone_state = Property(str, lambda self: self.phone, notify=listed)
+    phone_list = Property("QVariantList", lambda self: self.phones, notify=listed)
+    phone_used = Property(str, get_phone, notify=listed)
     phone_new = Property(int, lambda self: sum(not r["here"] for r in self.rows) if self.asked_phone else -1, notify=listed)      # -1: not known yet
     peeking = Property(bool, lambda self: any(j.kind == "list" and j.name == "phone" and not j.stopped for j in self.jobs), notify=worked)
     fetching = Property(bool, lambda self: bool(self.busy("fetch")), notify=worked)

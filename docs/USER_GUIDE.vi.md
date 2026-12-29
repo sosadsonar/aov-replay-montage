@@ -371,6 +371,8 @@ Quy trình này đã chạy trọn từ thư mục trống với bản 1.64.1.14
 | Thấy gì | Thường là do | Làm gì |
 | --- | --- | --- |
 | `no phone` hoặc `phone did not answer` | chưa cắm hoặc chưa cấp quyền USB | chạy `adb devices`, bấm cho phép trên điện thoại |
+| `several phones, set ANDROID_SERIAL to one of: ...` | có hơn một điện thoại hoặc giả lập cài game | trong app thì chọn máy ở màn **Trận đấu**; chạy lệnh thì đặt `ANDROID_SERIAL` bằng một trong các tên được liệt kê |
+| Trên Windows app không thấy điện thoại, `adb devices` cũng treo | TCP đã chuyển sang BBR2, kết nối tới localhost bị treo | chuyển lại CUBIC, hoặc mở cmd bằng quyền admin, chạy `netsh int ipv4 set global loopbacklargemtu=disable` rồi chạy lại với `ipv6` (nhiều người báo là được, chúng tôi chưa thử) |
 | `Permission denied (and with root: ...)` | điện thoại này chặn adb đọc thư mục game | máy như vậy thì phải root mới lấy được; hãy báo cho chúng tôi tên máy |
 | `is not in the local mirror or the game directory` | thiếu model | thêm `--fetch` |
 | Mở `.blend` không có hiệu ứng | chưa cho chạy script, hoặc thiếu thư mục `.vfx` | mở lại, chọn Allow Execution; đặt `.vfx` cạnh file |

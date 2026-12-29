@@ -291,7 +291,7 @@ print(json.dumps(out))
 from types import SimpleNamespace
 from PySide6.QtCore import QCoreApplication
 app = QCoreApplication([])
-place.Job.start = lambda self: (setattr(self, "state", "run"), setattr(self, "begun", 1.0))
+place.Job.start = lambda self, phone="": (setattr(self, "state", "run"), setattr(self, "begun", 1.0))
 work = place.Work()
 shot = {"fight": 7}
 work.takes = SimpleNamespace(film={"match": 1}, shot=lambda: shot)
@@ -313,7 +313,7 @@ print(json.dumps({"order": order, "left": left, "cost": work.scenes_cost(2) == 2
 from types import SimpleNamespace
 from PySide6.QtCore import QCoreApplication
 app = QCoreApplication([])
-place.Job.start = lambda self: (setattr(self, "state", "run"), setattr(self, "begun", 1.0))
+place.Job.start = lambda self, phone="": (setattr(self, "state", "run"), setattr(self, "begun", 1.0))
 (root / "film.json").write_text(json.dumps({"match": "1", "folder": str(root), "shots": [{"name": "1-a", "clip": "one", "fight": 1, "span": [0, 1]}, {"name": "2-b", "clip": "two", "fight": 2, "span": [0, 1]}]}))
 (root / "one.glb").touch()
 work = place.Work()
@@ -401,6 +401,15 @@ work.again(); settle(); out["new"].append(work.phone_new)
 rows["matches"].pop(0); (lists / "phone.json").write_text(json.dumps(rows))
 out["out"] = now("none")
 work.plug(None, "phone: device"); out["quick"] = now("none")          # pulled while it is being read
+work.plug(None, 'phones: [{"serial": "7", "name": "A"}, {"serial": "8", "name": "B"}]'); now("device")
+(lists / "env.py").write_text("import os; print(os.environ.get('ANDROID_SERIAL'))\\n")
+def told():                                              # which phone a command is sent to
+    got = []; run(work, "env", "", ["env"], heavy=False, done=lambda job: got.extend(job.out)); settle(); return got[0]
+out["which"] = [work.phone_used, told()]
+work.use_phone("8"); out["mine only"] = [r["match"] for r in work.rows]; settle()
+out["which"] += [work.phone_used, told(), place.read(place.HOME / "state.json", {})["phone"]]
+work.plug(None, 'phones: [{"serial": "7", "name": "7"}]'); out["which"].append(work.phone_used)       # 8 is pulled; it is remembered
+work.plug(None, "phones: []"); out["which"].append(work.phone_used); now("none")
 answer[0] = "bad"; asked.clear()
 out["bad"] = now("device") + [len(asked)]
 answer[0] = "phone"; place.SOON = 300
@@ -424,7 +433,7 @@ out["ended"] = [work.phone, len(lost)]
 print(json.dumps(out))
 """)
         self.assertEqual(told, {"none": ["no", ["1"], "1"], "ask": ["ask", ["1"], "1"], "in": ["yes", ["2", "1"], "1"], "kept": ["2", "1"], "new": [1, 2], "out": ["no", ["1"], "1"],
-                                "quick": ["no", ["1"], "1"], "bad": ["blind", ["1"], "1", 3], "stuck": ["look", "ask"], "went on": ["yes", "yes"], "silent": "no", "ended": ["no", 2]})
+                                "quick": ["no", ["1"], "1"], "which": ["7", "7", "8", "8", "8", "7", ""], "mine only": ["1"], "bad": ["blind", ["1"], "1", 3], "stuck": ["look", "ask"], "went on": ["yes", "yes"], "silent": "no", "ended": ["no", 2]})
 
 
     def test_another_match_with_more_or_fewer_fights(self):

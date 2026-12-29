@@ -378,6 +378,8 @@ This was tested by rebuilding version 1.64.1.14 from an empty folder. No newer v
 | You see | Likely cause | Do this |
 | --- | --- | --- |
 | `no phone` or `phone did not answer` | cable or USB permission | run `adb devices` and accept the prompt on the phone |
+| `several phones, set ANDROID_SERIAL to one of: ...` | more than one phone or emulator has the game | in the app, pick one on the **Match** screen; for a command, set `ANDROID_SERIAL` to one of the names it lists |
+| On Windows the app finds no phone, and `adb devices` hangs | TCP was switched to BBR2, connections to localhost hang | switch back to CUBIC, or as administrator run `netsh int ipv4 set global loopbacklargemtu=disable` and the same with `ipv6` (reported by others, not tried by us) |
 | `Permission denied (and with root: ...)` | this phone closes the game's folder to adb | nothing to do without root on such a phone; please report the model |
 | `is not in the local mirror or the game directory` | a missing model | add `--fetch` |
 | No effects in Blender | scripts not allowed, or no `.vfx` folder | reopen and choose Allow Execution; keep `.vfx` beside the file |

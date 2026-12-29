@@ -4,10 +4,15 @@ The matches and the game's data lie in Android/data. Since Android 11 other apps
 without root. What is closed to it (the library of the game's code, most of Resources) comes out of the installed app instead: installed.py. Root is only
 tried when a phone refuses adb what it normally may read.
 
-    python -m aov.core.device            "phone: device", "phone: unauthorized", "phone: none"... a line each time that changes, until it is stopped"""
+adb may see several at once: phones, emulators, one of them asleep. Every command here goes to one of them: to ANDROID_SERIAL when that is set (adb's own
+variable), else to the only one that can be read, else to the only one of those that has the game.
+
+    python -m aov.core.device            "phone: device", "phone: unauthorized", "phone: none"... a line each time that changes, until it is stopped;
+                                         before it "phones: [...]", serial and name of each that can be read"""
 import functools
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import shlex
@@ -22,6 +27,8 @@ import time
 ON_PHONE = "ANDROID_ROOT" in os.environ
 TRANSLATED = os.name == "nt"                             # adb.exe writes every "\n" as "\r\n", in the bytes of a file too (seen with 37.0.3)
 START = 30                                               # s that adb gets to start its server
+PACKAGE = "com.garena.game.kgvn"
+STATES = "device", "unauthorized", "authorizing", "connecting"           # what is said when there are several: the one that is nearest to being read
 
 
 def _run(argv, timeout):
@@ -34,7 +41,7 @@ def _run(argv, timeout):
 @functools.cache
 def _translates():
     """Whether this adb does so: the phone answers with a bare line end."""
-    said = subprocess.run(["adb", "shell", "-T", "echo"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30).stdout
+    said = subprocess.run([*_adb(), "shell", "-T", "echo"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30).stdout
     if said not in (b"\n", b"\r\n"):
         raise OSError(f"the phone answers an empty line with {said[:40]!r}")
     return said == b"\r\n"
@@ -47,7 +54,7 @@ def _bytes(out):
 
 def root(command, timeout=600):
     """stdout (bytes) of a root shell command on the phone; OSError when it fails or no phone is reachable."""
-    run = _run(["su", "-c", command] if ON_PHONE else ["adb", "shell", "-T", "su -c " + shlex.quote(command)], timeout)
+    run = _run(["su", "-c", command] if ON_PHONE else [*_adb(), "shell", "-T", "su -c " + shlex.quote(command)], timeout)
     if run.returncode:
         raise OSError(f"root command failed: {run.stderr.decode(errors='replace').strip() or command}")
     return _bytes(run.stdout)
@@ -55,11 +62,11 @@ def root(command, timeout=600):
 
 def shell(command, timeout=600):
     """stdout (bytes) of a shell command, without root if the phone allows it. A command must not hide its errors: "Permission denied" asks for root."""
-    run = _run(["sh", "-c", command] if ON_PHONE else ["adb", "shell", "-T", command], timeout)
+    run = _run(["sh", "-c", command] if ON_PHONE else [*_adb(), "shell", "-T", command], timeout)
     if not run.returncode and b"ermission denied" not in run.stderr:
         return _bytes(run.stdout)
     said = run.stderr.decode(errors="replace").strip()
-    if "no devices" in said or "unauthorized" in said or "offline" in said:
+    if "no devices" in said or "unauthorized" in said or "offline" in said or said.startswith("adb: device '"):         # '...' not found
         raise OSError(f"no phone: {said.splitlines()[0]}")
     try:
         return root(command, timeout)
@@ -86,7 +93,7 @@ def copy(source, target):
     if ON_PHONE:
         shutil.copyfile(source, target)
         return
-    run = _run(["adb", "pull", source, str(target)], 1800)
+    run = _run([*_adb(), "pull", source, str(target)], 1800)
     if run.returncode:
         raise OSError(f"{source}: {(run.stderr or run.stdout).decode(errors='replace').strip()[-300:]}")
 
@@ -188,26 +195,69 @@ def _phones(line):
         yield _take(line, int(_take(line, 4), 16)).decode(errors="replace").splitlines()
 
 
+def _about(serial):
+    """(the number the phone was made with, its model, whether it has the game)"""
+    try:
+        said = _run(["adb", "-s", serial, "shell", "-T", f"getprop ro.serialno; getprop ro.product.model; pm path {PACKAGE} 2>&1"], 10).stdout
+    except OSError:
+        return "", "", False
+    own, model, *game = [*said.decode(errors="replace").splitlines(), "", ""]
+    return own, model, any(game)                         # one that is still starting answers with an error: it may have the game
+
+
+def _usable(rows):
+    """[{"serial", "name"}] of the phones to read from: those that have the game, or all when none has it. A single one is not asked anything."""
+    serials = [serial for serial, _, state in (row.partition("\t") for row in rows) if state == "device"]
+    if len(serials) < 2:
+        return [{"serial": s, "name": s} for s in serials]
+    about = {s: _about(s) for s in serials}
+    serials = [s for s in serials if about[s][0] == s or about[s][0] not in serials]         # by cable and by Wi-Fi at once: the cable
+    serials = [s for s in serials if about[s][2]] or serials
+    names = [about[s][1] for s in serials]
+    return [{"serial": s, "name": n if n and names.count(n) == 1 else f"{n} {s}".strip()} for s, n in zip(serials, names)]
+
+
+@functools.cache
+def _adb():
+    """The beginning of every command to the phone. adb alone refuses to choose, and counts those that are offline too."""
+    if os.environ.get("ANDROID_SERIAL"):
+        return ("adb",)                                  # it reads that itself
+    try:
+        with _server() as line:
+            rows = next(_phones(line))
+    except (OSError, ValueError):
+        return ("adb",)                                  # which says what is wrong
+    found = _usable(rows)
+    if not found:
+        raise OSError("no phone: " + (", ".join(row.replace("\t", " is ") for row in rows) or "adb sees none"))
+    if len(found) > 1:
+        raise OSError("several phones, set ANDROID_SERIAL to one of: " + ", ".join(f"{p['serial']} ({p['name']})" for p in found))
+    return "adb", "-s", found[0]["serial"]
+
+
 def watch(wait=3):
-    """adb's word for the phone, now and at every change: "device" can be read, "unauthorized" waits for a tap on its screen, "" is none.
+    """(adb's word for the phone, those that can be read as _usable says), now and at every change of that: "device" can be read, "unauthorized" waits for a
+    tap on its screen, "" is none. An emulator that comes and goes offline beside a phone is no change.
 
     adb's server pushes the changes, nothing is asked again and again. Without adb, or when the server ends, it is tried again after wait seconds."""
     if ON_PHONE:
-        yield "device"
+        yield "device", []
         return
     last = None
     while True:
         try:
             with _server() as line:
                 for rows in _phones(line):
-                    if rows != last:                     # another phone counts as a change too
-                        last, states = rows, [row.partition("\t")[2] for row in rows]
-                        yield "device" if "device" in states else states[0] if states else ""
+                    states = [row.partition("\t")[2] for row in rows]
+                    now = next((s for s in STATES if s in states), states[0] if states else ""), [r for r in rows if r.endswith("\tdevice")]
+                    if now != last:                      # another phone that can be read counts as a change too
+                        last = now
+                        yield now[0], _usable(rows)
         except (OSError, ValueError):
             pass
-        if last != []:
-            last = []
-            yield ""
+        if last != ("", []):
+            last = "", []
+            yield last
         time.sleep(wait)
 
 
@@ -226,5 +276,6 @@ def leave_with(parent, wait=2):
 
 if __name__ == "__main__":
     threading.Thread(target=leave_with, args=[os.getppid()], daemon=True).start()
-    for state in watch():
+    for state, phones in watch():
+        print("phones: " + json.dumps(phones), flush=True)
         print(f"phone: {state or 'none'}", flush=True)

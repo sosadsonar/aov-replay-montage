@@ -141,7 +141,7 @@ class Phone(unittest.TestCase):
         self.there, self.here, self.asked = self.home / "phone", self.home / "pc", self.home / "asked"
         (self.there / "RecentRecords").mkdir(parents=True)
         (self.there / "RecentRecords/1.abc").write_bytes(b"\0match\n" * 99)
-        self.world = {"PATH": f"{self.home}:{os.environ['PATH']}", "ASKED": str(self.asked)}
+        self.world = {"PATH": f"{self.home}:{os.environ['PATH']}", "ASKED": str(self.asked), "ANDROID_SERIAL": "7"}
 
     def copy(self, **world):
         with mock.patch.dict(os.environ, {**self.world, **world}):
@@ -230,7 +230,41 @@ class Phone(unittest.TestCase):
         rows = ["", "7\tunauthorized\n", "7\tdevice\n", "7\tdevice\n", "7\tdevice\n8\toffline\n", "", "7\tdevice\n"]
         with mock.patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(self.server(rows))}):
             states = device.watch(wait=0)
-            self.assertEqual([next(states) for _ in range(8)], ["", "unauthorized", "device", "device", "", "device", "", "unauthorized"])
+            self.assertEqual([next(states)[0] for _ in range(7)], ["", "unauthorized", "device", "", "device", "", "unauthorized"])
+            states.close()
+
+    def several(self, rows, about):
+        """An adb that sees these phones and answers for each what about says; returns what the commands are then begun with, or the refusal."""
+        def run(argv, timeout, **how):
+            self.assertEqual(argv[:2], ["adb", "-s"])
+            asked.append(argv[2])
+            return subprocess.CompletedProcess(argv, 0, about[argv[2]].encode(), b"")
+        asked = []
+        world = {k: v for k, v in os.environ.items() if k != "ANDROID_SERIAL"} | {"ANDROID_ADB_SERVER_PORT": str(self.server([rows]))}
+        device._adb.cache_clear()
+        self.addCleanup(device._adb.cache_clear)
+        with mock.patch.dict(os.environ, world, clear=True), mock.patch.object(subprocess, "run", run):
+            try:
+                return device._adb(), asked
+            except OSError as problem:
+                return str(problem), asked
+
+    def test_one_of_several_phones_is_read(self):
+        game, none = "package:/data/app/base.apk\n", ""
+        self.assertEqual(self.several("emulator-5554\toffline\n7\tdevice\n", {}), (("adb", "-s", "7"), []))       # nobody has to be asked
+        both = "emulator-5554\tdevice\n7\tdevice\n"
+        self.assertEqual(self.several(both, {"emulator-5554": "E\nTab\n" + none, "7": "7\nPhone\n" + game})[0], ("adb", "-s", "7"))
+        self.assertEqual(self.several(both, {"emulator-5554": "E\r\nTab\r\n" + game, "7": "7\r\nPhone\r\n" + game})[0],
+                         "several phones, set ANDROID_SERIAL to one of: emulator-5554 (Tab), 7 (Phone)")
+        self.assertIn("5554 (Tab emulator-5554), 7 (Tab 7)", self.several(both, {"emulator-5554": "E\nTab\n", "7": "7\nTab\n"})[0])     # nobody has it: all
+        self.assertEqual(self.several("10.0.0.2:5555\tdevice\n7\tdevice\n", dict.fromkeys(["10.0.0.2:5555", "7"], "7\nPhone\n" + game))[0], ("adb", "-s", "7"))
+        self.assertEqual(self.several("emulator-5554\toffline\n7\tunauthorized\n", {})[0], "no phone: emulator-5554 is offline, 7 is unauthorized")
+
+    def test_an_emulator_that_sleeps_does_not_hide_the_phone(self):
+        rows = ["8\toffline\n7\tunauthorized\n", "8\toffline\n7\tdevice\n", "7\tdevice\n", "8\toffline\n7\tdevice\n", "8\toffline\n"]
+        with mock.patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(self.server(rows))}):
+            states, one = device.watch(wait=0), [{"serial": "7", "name": "7"}]
+            self.assertEqual([next(states) for _ in range(4)], [("unauthorized", []), ("device", one), ("offline", []), ("", [])])
             states.close()
 
     def test_adb_only_starts_its_server(self):
@@ -245,14 +279,14 @@ class Phone(unittest.TestCase):
             raise subprocess.TimeoutExpired(argv, timeout)
         with mock.patch.dict(os.environ, {"ADB_SERVER_SOCKET": f"tcp:127.0.0.1:{port}"}), mock.patch.object(subprocess, "run", run):
             states = device.watch(wait=0)
-            self.assertEqual([next(states) for _ in range(3)], ["device", "", "device"])
+            self.assertEqual([next(states)[0] for _ in range(3)], ["device", "", "device"])
             states.close()
         self.assertEqual(asked, [["adb", "start-server"]])
         with socket.create_server(("127.0.0.1", 0)) as door:
             port = door.getsockname()[1]
         with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere"), "ANDROID_ADB_SERVER_PORT": str(port)}):
             states = device.watch(wait=0)
-            self.assertEqual(next(states), "")
+            self.assertEqual(next(states), ("", []))
             states.close()
 
 

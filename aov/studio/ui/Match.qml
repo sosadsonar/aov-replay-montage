@@ -44,6 +44,11 @@ Item {
                         Txt { small: true; text: ({ yes: Look.t("match.phone_connected"), look: Look.t("match.looking_for_a_phone"), ask: Look.t("match.allow_on_the_phone"),
                                                        blind: Look.t("match.phone_not_readable") })[screen.work.phone_state] || Look.t("match.no_phone") }
                     }
+                    Choice {
+                        objectName: "phones"
+                        Layout.fillWidth: true; visible: screen.work.phone_list.length > 1; enabled: !screen.work.fetching && !screen.work.preparing
+                        value: screen.work.phone_used; options: screen.work.phone_list.map((p) => [p.serial, p.name]); onPick: (v) => screen.work.use_phone(v)
+                    }
                     RowLayout {
                         id: cable
                         readonly property int fresh: screen.work.phone_new

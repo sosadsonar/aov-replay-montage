@@ -2,6 +2,13 @@
 
 What changed for those who use the app. The numbers are those of the [releases](https://github.com/sosadsonar/aov-replay-montage/releases).
 
+## 0.1.2
+
+- **Several phones or emulators at once.** An emulator that is offline no longer keeps the app from reading the phone. With several connected, the app takes the one that has the game, and lets you choose on the Match screen when more than one has it.
+- The "No phone" on one Windows computer that 0.1.1 speaks of is explained: TCP was set to BBR2 there, which can make connections to localhost hang. Neither the app nor adb was the cause; the user guide says what to do.
+
+**Tiếng Việt.** Giả lập đang offline không còn làm app không đọc được điện thoại. Khi có nhiều máy, app tự lấy máy có cài game, và cho bạn chọn ở màn Trận đấu nếu có hơn một máy như vậy. Lỗi "Chưa có điện thoại" trên một máy Windows nói ở bản 0.1.1 đã rõ nguyên nhân: máy đó đặt TCP sang BBR2, có thể làm kết nối tới localhost bị treo. Lỗi không do app hay adb; cách xử lý có trong hướng dẫn sử dụng.
+
 ## 0.1.1
 
 - **Flowborn has the skin tone the player chose**, as the match shows it.

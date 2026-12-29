@@ -25,7 +25,7 @@ import zlib
 from aov import paths
 from aov.core import device, ooz
 
-PACKAGE = "com.garena.game.kgvn"
+PACKAGE = device.PACKAGE
 CODE, DATA = "lib/arm64-v8a/libResources.so", "assets/game_resources.png"
 LIBRARY, METADATA = "arm64-v8a/libil2cpp.so", "Managed/Metadata/global-metadata.dat"
 

@@ -148,7 +148,7 @@ class WindowsTests(unittest.TestCase):
         port = serve([(0, ""), (.5, "authorizing"), (.5, "unauthorized"), (.5, "device")])
         with mock.patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(port)}):
             states = device.watch()
-            self.assertEqual([next(states) for _ in range(4)], ["", "authorizing", "unauthorized", "device"])
+            self.assertEqual([next(states)[0] for _ in range(4)], ["", "authorizing", "unauthorized", "device"])
             states.close()
             self.assertEqual(device.shell("cat file"), HELD)
 
@@ -161,7 +161,7 @@ class WindowsTests(unittest.TestCase):
         said, over = queue.Queue(), threading.Event()
 
         def listen():
-            for state in device.watch(wait=.2):
+            for state, _ in device.watch(wait=.2):
                 said.put(state)
                 if over.is_set():
                     return

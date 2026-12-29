@@ -331,6 +331,8 @@ python -m aov.update --sound
 | 看到什麼 | 可能原因 | 怎麼做 |
 | --- | --- | --- |
 | `no phone` 或 `phone did not answer` | 傳輸線或 USB 授權 | 執行 `adb devices`，在手機上按允許 |
+| `several phones, set ANDROID_SERIAL to one of: ...` | 有多支手機或模擬器都裝了遊戲 | 在程式的**對局**畫面選一支；用指令時，把 `ANDROID_SERIAL` 設成列出的其中一個名稱 |
+| Windows 上程式找不到手機，`adb devices` 也卡住 | TCP 改成了 BBR2，連到 localhost 會卡住 | 改回 CUBIC，或以系統管理員執行 `netsh int ipv4 set global loopbacklargemtu=disable`，再用 `ipv6` 執行一次（他人回報有效，我們沒有試過） |
 | `Permission denied (and with root: ...)` | 這支手機不讓 adb 讀取遊戲資料夾 | 這類手機必須 root 才能取得；請回報手機型號 |
 | `is not in the local mirror or the game directory` | 缺少模型 | 加上 `--fetch` |
 | Blender 裡沒有特效 | 沒有允許腳本，或缺少 `.vfx` 資料夾 | 重新開啟並選 Allow Execution，`.vfx` 放在檔案旁邊 |
