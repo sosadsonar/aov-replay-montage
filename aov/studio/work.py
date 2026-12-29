@@ -96,7 +96,7 @@ class Job(QObject):
         if last and self.rest:
             lines, self.rest = [*lines, self.rest], b""
         for text in lines:
-            text = text.decode(errors="replace")
+            text = text.decode(errors="replace").rstrip("\r")           # Windows ends its lines with both
             if found := SHARE.match(text):
                 self.share = int(found[1]) / max(int(found[2]), 1)
             else:

@@ -13,7 +13,7 @@ Packages lie under [Releases](https://github.com/sosadsonar/aov-replay-montage/r
 
 | System | File | First start |
 | --- | --- | --- |
-| Linux (glibc 2.34 or newer) | `.AppImage` | make it executable, open it |
+| Linux (glibc 2.34 or newer) | `.AppImage` | make it executable, open it. Needs `libva2 libva-drm2 libva-x11-2 libxcb-cursor0`, which most desktops have |
 | Windows 10, 11 | `.exe` | the installer has no signature: **More info**, then **Run anyway** |
 | macOS 15, Apple chip, on trial | `.dmg` | drag it to Applications, open it once, then allow it in System Settings > Privacy & Security |
 

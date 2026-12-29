@@ -12,7 +12,7 @@ Khi có bản phát hành, file cài nằm ở trang [Releases](https://github.c
 
 | Hệ điều hành | File | Mở lần đầu |
 | --- | --- | --- |
-| Linux (glibc 2.34 trở lên) | `.AppImage` | cấp quyền chạy rồi mở |
+| Linux (glibc 2.34 trở lên) | `.AppImage` | cấp quyền chạy rồi mở. Cần `libva2 libva-drm2 libva-x11-2 libxcb-cursor0`, đa số bản desktop có sẵn |
 | Windows 10, 11 | `.exe` | bộ cài chưa có chữ ký: bấm **More info**, rồi **Run anyway** |
 | macOS 15, chip Apple, đang thử nghiệm | `.dmg` | kéo vào Applications, mở một lần, rồi cho phép trong System Settings > Privacy & Security |
 

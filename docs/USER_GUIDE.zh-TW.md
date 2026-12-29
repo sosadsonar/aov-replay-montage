@@ -20,7 +20,7 @@
 
 | 系統 | 檔案 | 第一次開啟 |
 | --- | --- | --- |
-| Linux（glibc 2.34 以上） | `.AppImage` | 加上執行權限後開啟 |
+| Linux（glibc 2.34 以上） | `.AppImage` | 加上執行權限後開啟。需要 `libva2 libva-drm2 libva-x11-2 libxcb-cursor0`，多數桌面版已內建 |
 | Windows 10、11 | `.exe` | 安裝檔沒有簽章：按 **More info**，再按 **Run anyway** |
 | macOS 15、Apple 晶片（試驗中） | `.dmg` | 拖到 Applications，開啟一次，再到 System Settings > Privacy & Security 允許 |
 
