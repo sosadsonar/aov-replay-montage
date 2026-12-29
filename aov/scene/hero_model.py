@@ -16,6 +16,7 @@ import io
 import sys
 import math
 import re
+import types
 from pathlib import PurePosixPath
 import xml.etree.ElementTree as ET
 import zipfile
@@ -28,6 +29,7 @@ from aov import paths
 from aov.paths import SMALL_ZIP
 from aov.tables.actor_info import load as load_actor_info
 from aov.core.aov_static import resource_payload
+from aov.scene.evolved import dressed
 from aov.scene.unity_anim import (decode_muscle_clip, decode_self_clip, normalize_quaternions, slerp,
                         unity_to_gltf_rotation, unity_to_gltf_translation)
 
@@ -59,7 +61,7 @@ def actor_info(store, hero_id, dictionary):
     return member, load_actor_info(payload)
 
 
-def skin_prefab(info, hero_id, skin_id):
+def skin_prefab(info, hero_id, skin_id, known=None):
     """Battle (LOD3) prefab basename for a replay skin id.
 
     Replay skin ids are zero-based slots (hero-skins-vn.json). Prefab names
@@ -67,7 +69,9 @@ def skin_prefab(info, hero_id, skin_id):
     the slot-14 match video shows the 19615 textures, not 19614). Slot 0 is the
     base ArtPrefabLOD. SkinPrefab is usually ordered by slot, but not always
     (Butterfly has repeated and "AW1" variant entries), so entries are matched
-    by that id prefix.
+    by that id prefix. An entry with a SavedSkinId says itself whose it is: the
+    slots 33 and up of Nakroth and Butterfly, and Roxie's slot 6.
+    A list given as `known` gets the name if the skin has a model of its own.
     """
     wanted = f"{hero_id}{skin_id + 1}"
 
@@ -77,10 +81,13 @@ def skin_prefab(info, hero_id, skin_id):
 
     candidates = [battle_lod(info.get("ArtPrefabLOD"))]
     candidates += [battle_lod(skin.get("ArtSkinPrefabLOD")) for skin in info.get("SkinPrefab") or [] if skin]
-    for name in candidates:
-        if name and name.split("_", 1)[0] == wanted:
+    saved = [battle_lod(skin.get("ArtSkinPrefabLOD")) for skin in info.get("SkinPrefab") or [] if skin and skin_id and skin.get("SavedSkinId") == skin_id]
+    for name in saved + [name for name in candidates if name and name.split("_", 1)[0] == wanted]:
+        if name:
+            if known is not None:
+                known.append(name)
             return name
-    if skin_id and candidates[0]:       # e.g. Nakroth slot 33: listed as owned, no model in this install
+    if skin_id and candidates[0]:       # e.g. Yorn slot 13: named in the tables, no model in the game
         print(f"hero {hero_id}: no model for skin slot {skin_id}, using the base skin", file=sys.stderr)
         return candidates[0]
     raise ValueError(f"hero {hero_id} has no battle prefab named {wanted}_* for skin slot {skin_id}")
@@ -97,9 +104,7 @@ def action_clips(store, hero_id, dictionary):
         try:
             path = store.path(relative)
         except FileNotFoundError:
-            if relative == packages[0]:
-                raise
-            continue
+            continue                                     # a chess piece has no actions
         with zipfile.ZipFile(path) as archive:
             for member in archive.namelist():
                 if not member.lower().endswith(".xml"):
@@ -158,7 +163,7 @@ def _action_row(root):
 def at_detail(store, hero_id, prefab, lod):
     """(bundle, prefab) of the best version this install has: 1 is the finest, 3 the one the names in the tables end in."""
     for level in range(lod, 4):
-        name = re.sub(r"_LOD3$", f"_LOD{level}", prefab)
+        name = re.sub(r"_LOD3$", f"_LOD{level}", prefab, flags=re.I)       # Evita's is spelled _Lod3
         try:
             return main_bundle(store, hero_id, name), name
         except ValueError:
@@ -167,22 +172,43 @@ def at_detail(store, hero_id, prefab, lod):
 
 
 def main_bundle(store, hero_id, prefab):
-    low = "_low" if prefab.endswith("_LOD3") else ""
+    low = "_low" if prefab.upper().endswith("_LOD3") else ""
     prefix = prefab.split("_", 1)[0]
     candidates = []
     if prefix != f"{hero_id}1":  # slot 0 lives in battle/hero
-        candidates += store.find_resources(
-            "assetbundle/battle/skin",
-            lambda n: n.startswith(prefix + "_") and n.endswith(f"_battle{low}.assetbundle"))
+        slot = int(prefix[3:]) - 1 if prefix[3:].isdigit() else 0
+        for start in (prefix, f"{hero_id}{slot:02}"):        # Roxie's 5147 lies in 51406
+            candidates += store.find_resources(
+                "assetbundle/battle/skin",
+                lambda n: n.startswith(start + "_") and n.endswith(f"_battle{low}.assetbundle"))
     candidates += store.find_resources(
         "assetbundle/battle/hero",
         lambda n: n.startswith(f"{hero_id}_") and n.endswith(f"_battle_base{low}.assetbundle"))
     for relative in candidates:
         env, _ = store.bundle(relative)
         for obj in env.objects:
-            if obj.type.name == "GameObject" and obj.read().m_Name == prefab:
+            if obj.type.name == "GameObject" and obj.read().m_Name.lower() == prefab.lower():
                 return relative
     raise ValueError(f"no battle bundle contains prefab {prefab} (tried {candidates})")
+
+
+def prefab_root(env, prefab):
+    """The root GameObject of a prefab. Two of Keera's skins hold two of that name: the one with more bones is the finer."""
+    roots = [o.read() for o in env.objects if o.type.name == "GameObject" and o.read().m_Name.lower() == prefab.lower()]
+    if not roots:
+        raise ValueError(f"no root is named {prefab}")
+
+    def bones(game_object):
+        total, waiting = 0, [game_object]
+        while waiting:
+            one = waiting.pop()
+            for pair in one.m_Component:
+                if pair.component.type.name == "SkinnedMeshRenderer":
+                    total += len(pair.component.read().m_Bones)
+                elif pair.component.type.name == "Transform":
+                    waiting += [c.read().m_GameObject.read() for c in pair.component.read().m_Children]
+        return total
+    return roots[0] if len(roots) == 1 else max(roots, key=bones)
 
 
 class ObjectIndex:
@@ -276,6 +302,8 @@ def decode_image(texture, tail):
         raw, mode = texture2ddecoder.decode_etc2(data, width, height), "BGRA"
     elif fmt == 47:
         raw, mode = texture2ddecoder.decode_etc2a8(data, width, height), "BGRA"
+    elif fmt in (32, 33):
+        raw, mode = texture2ddecoder.decode_pvrtc(data, width, height, False), "BGRA"
     elif fmt == 34:
         raw, mode = texture2ddecoder.decode_etc1(data, width, height), "BGRA"
     elif fmt in ASTC_BLOCKS:
@@ -289,11 +317,19 @@ def decode_image(texture, tail):
     return image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
 
 
+PICTURES = "_MainTex", "_BaseMap", "_Albedo", "_AlbedoMap", "_MainTex1", "_DetailTex"      # where a material keeps its colours, the first that is there
+OWN = PICTURES[:4]                                       # those that make a surface; the others also carry light that only scrolls over one
+
+
 def add_material(scene, index, pointer):
+    """The number of the material in the scene; None for a part that has none."""
+    if pointer is None:
+        return None
     material, _ = index.get(pointer, "Material")
     material = material.read()
     slots = {name: v for name, v in material.m_SavedProperties.m_TexEnvs if v.m_Texture.m_PathID}
-    slot = next((slots[name] for name in ("_MainTex", "_BaseMap", "_Albedo", "_MainTex1") if name in slots), None)
+    where = next((name for name in PICTURES if name in slots), None)
+    slot = slots.get(where)
     entry = {"name": material.m_Name, "doubleSided": True,
              "extensions": {"KHR_materials_unlit": {}},
              "pbrMetallicRoughness": {"metallicFactor": 0}}
@@ -303,6 +339,8 @@ def add_material(scene, index, pointer):
             texture, tail = index.get(slot.m_Texture, "Texture2D")
             texture = texture.read()
             png = decode_texture(texture, tail)
+            if where == "_AlbedoMap":
+                png = tinted(png, dict(material.m_SavedProperties.m_Colors).get("_AlbedoColor"))
         except ValueError:
             # Texture in an unreadable sibling or a mismatched stream: keep
             # the mesh with a plain material instead of dropping the hero.
@@ -312,8 +350,59 @@ def add_material(scene, index, pointer):
         return {"index": scene.add("textures", {"source": image})}
     if png is not None:
         entry["pbrMetallicRoughness"]["baseColorTexture"] = add_texture(texture.m_Name, png)
+        if see_through(material, png):
+            entry.update(alphaMode="MASK", alphaCutoff=.35)
         surface_maps(entry, slots, index, add_texture)
     return scene.add("materials", entry)
+
+
+def see_through(material, png):
+    """Is it drawn over what lies behind it (blend SrcAlpha, OneMinusSrcAlpha), with a picture that has holes? Many
+    solid materials keep something else in their alpha, so the picture alone does not tell."""
+    numbers = dict(material.m_SavedProperties.m_Floats)
+    if numbers.get("_SrcBlend") != 5 or 10 not in (numbers.get("_DestBlend"), numbers.get("_DstBlend")):
+        return False
+    with Image.open(io.BytesIO(png)) as picture:
+        return "A" in picture.getbands() and sum(picture.getchannel("A").histogram()[:90]) > .01 * picture.width * picture.height
+
+
+def tinted(png, colour):
+    """The picture times the colour the material gives it; both are as the screen shows them."""
+    if colour is None or min(colour.r, colour.g, colour.b) > .995:
+        return png
+    out = io.BytesIO()
+    with Image.open(io.BytesIO(png)) as picture:
+        bands = picture.convert("RGBA").split()
+        rows = [band.point([min(255, round(k * share)) for k in range(256)]) for band, share in zip(bands, (colour.r, colour.g, colour.b))]
+        Image.merge("RGBA", (*rows, bands[3])).save(out, format="PNG")
+    return out.getvalue()
+
+
+def is_surface(index, pointer, pictures=OWN):
+    """Does this material cover what is behind it? Not one that only carries light: it has two scrolling pictures and none of its own, or is added to
+    the picture behind (blend One). Drawn as a surface it would be a white or black shell around the hero."""
+    found = index.objects.get((pointer.m_PathID, "Material"))
+    if not found:
+        return False
+    saved = found[0].read().m_SavedProperties
+    numbers = dict(saved.m_Floats)
+    if any(numbers.get(name) == 1 for name in ("_DestBlend", "_DstBlend", "_BlendDst", "_AlphaDestBlend")):
+        return False
+    return any(name in pictures and slot.m_Texture.m_PathID for name, slot in saved.m_TexEnvs)
+
+
+def is_glow(index, renderer):
+    """A mesh without any surface."""
+    return not any(is_surface(index, pointer) for pointer in renderer.m_Materials)
+
+
+def coats(index, renderer, count):
+    """The material that covers each of the mesh's parts, None for a part the game does not draw as a surface. The game draws parts without a material
+    not at all, and materials beyond the number of parts over the last one."""
+    given = list(renderer.m_Materials)
+    more = [p for p in given[count:] if is_surface(index, p)][:1]
+    out = [given[k] if k < len(given) and is_surface(index, given[k], PICTURES) else more[0] if more and k == count - 1 else None for k in range(count)]
+    return out if any(out) else (given + [None] * count)[:count]          # a body of light alone is better than none
 
 
 def surface_maps(entry, slots, index, add_texture):
@@ -333,7 +422,7 @@ def surface_maps(entry, slots, index, add_texture):
         out = io.BytesIO()
         image.save(out, "PNG")
         return out.getvalue()
-    name, normal = picture("_NormalTex", "_BumpMap")
+    name, normal = picture("_NormalTex", "_BumpMap", "_NormalMap")
     if normal is None:
         return
     del entry["extensions"]
@@ -348,6 +437,10 @@ def surface_maps(entry, slots, index, add_texture):
         entry["occlusionTexture"] = packed
 
 
+def vertex_count(mesh):
+    return mesh.m_VertexData.m_VertexCount or mesh.m_CompressedMesh.m_Vertices.m_NumItems // 3
+
+
 def read_mesh(found):
     """A Mesh object with its vertex data in place; found: (object, resource tail) from ObjectIndex.get."""
     mesh, stream = found[0].read(), None
@@ -359,6 +452,7 @@ def read_mesh(found):
 
 
 def skinned_primitives(scene, renderer, mesh, materials):
+    """One for every part of the mesh with a material; materials: as add_material gives them for coats()."""
     from UnityPy.helpers.MeshHelper import MeshHandler
     handler = MeshHandler(mesh)
     handler.process()
@@ -375,20 +469,41 @@ def skinned_primitives(scene, renderer, mesh, materials):
         lengths[lengths < 1e-6] = 1
         attributes["NORMAL"] = scene.accessor(normals / lengths[:, None], "VEC3", "3f", 5126)
 
-    joints, weights = _skin_weights(handler, count, len(renderer.m_Bones) or len(mesh.m_BindPose))
+    joints, weights = _skin_weights(handler, count, len(mesh.m_BindPose) or len(renderer.m_Bones))
     attributes["JOINTS_0"] = scene.accessor(joints, "VEC4", "4H", 5123)
     attributes["WEIGHTS_0"] = scene.accessor(weights, "VEC4", "4f", 5126)
 
     primitives = []
     for submesh, triangles in enumerate(handler.get_triangles()):
+        if materials[submesh] is None and any(m is not None for m in materials):
+            continue
         faces = [(i,) for a, b, c in triangles for i in (a, c, b)]
         if not faces or any(not 0 <= i < count for (i,) in faces):
             raise ValueError(f"invalid triangles in {mesh.m_Name}")
         primitive = {"attributes": attributes, "indices": scene.accessor(faces, "SCALAR", "H", 5123)}
-        if submesh < len(materials):
+        if materials[submesh] is not None:
             primitive["material"] = materials[submesh]
         primitives.append(primitive)
     return primitives
+
+
+def bone_weights(handler):
+    """Decode Unity's implicit fourth influence before any normalization (also used by effect meshes)."""
+    values = np.asarray(handler.m_BoneWeights, dtype=float)
+    packed = getattr(getattr(handler, "src", None), "m_CompressedMesh", None)
+    if packed and packed.m_Weights.m_NumItems and values.ndim == 2 and values.shape[1] == 4:
+        # UnityPy 1.25.4 subtracts the sum of three five-bit integers from 1.
+        # Only repair that signature. A corrected decoder already returns (31 - sum) / 31.
+        first = values[:, :3] * 31
+        units = np.rint(first).sum(axis=1)
+        quantized = (np.abs(first - np.rint(first)) < 1e-5).all(axis=1)
+        wrong = quantized & (units > 0) & (units < 31) & (values[:, 3] == 1 - units)
+        if wrong.any():
+            values = values.copy()
+            values[wrong, 3] = (31 - units[wrong]) / 31
+    if not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError("invalid bone weight")
+    return values
 
 
 def _skin_weights(handler, count, bone_count):
@@ -397,9 +512,11 @@ def _skin_weights(handler, count, bone_count):
         if handler.m_BoneIndices is None or len(handler.m_BoneIndices) != len(handler.m_BoneWeights):
             raise ValueError("bone weights without matching bone indices")
         rows_j, rows_w = [], []
-        for index, value in zip(handler.m_BoneIndices, handler.m_BoneWeights):
-            index, value = list(index)[:4], [float(v) for v in value][:4]
-            total = sum(value) or 1
+        for index, value in zip(handler.m_BoneIndices, bone_weights(handler)):
+            index, value = list(index)[:4], value[:4].tolist()
+            total = sum(value)
+            if total <= 0:
+                raise ValueError("vertex has no positive bone weight")
             rows_j.append(tuple(int(i) for i in index + [0] * (4 - len(index))))
             rows_w.append(tuple(v / total for v in value + [0.0] * (4 - len(value))))
         if len(rows_j) != count:
@@ -444,43 +561,116 @@ def controller_states(tree, index):
     return names
 
 
+def controller_clips(controller, index):
+    """([(name it is asked by, AnimationClip object)], tree that holds the states). An override controller (Moren's skins)
+    puts other clips in the place of those of the controller below it; the states go on naming the old ones."""
+    tree = controller.read_typetree()
+    clip = lambda pointer: index.objects.get((pointer["m_PathID"], "AnimationClip"), (None,))[0]
+    if "m_Clips" not in tree:
+        found = [clip(p) for p in tree.get("m_AnimationClips", [])]
+        return [(c.peek_name(), c) for c in found if c], tree
+    below = index.objects.get((tree["m_Controller"]["m_PathID"], "AnimatorController"))
+    rows = []
+    for pair in tree["m_Clips"]:
+        old, new = clip(pair["m_OriginalClip"]), clip(pair["m_OverrideClip"])
+        if old or new:
+            rows.append(((old or new).peek_name(), new or old))
+    if below is None:
+        return rows, {}
+    named = {name for name, _ in rows}
+    return rows + [row for row in controller_clips(below[0], index)[0] if row[0] not in named], below[0].read_typetree()
+
+
+class AvatarBone:
+    """A transform of a skeleton that is kept in the Avatar alone (Tulen's optimised skins), read like one of a prefab."""
+
+    def __init__(self, name, pose, number):
+        self.m_Name, self.m_IsActive, self.m_Component, self.m_Children = name, True, [], []
+        self.m_LocalPosition, self.m_LocalRotation, self.m_LocalScale = (types.SimpleNamespace(**pose[k]) for k in "tqs")
+        self.m_GameObject, self.object_reader = self, types.SimpleNamespace(path_id=("avatar", number))
+
+    def read(self):
+        return self
+
+
+def avatar_skeleton(tree):
+    """(root, {hash of a bone's path}) of an Avatar's tree."""
+    names, data = dict(tree["m_TOS"]), tree["m_Avatar"]
+    skeleton, poses = data["m_AvatarSkeleton"]["data"], data["m_AvatarSkeletonPose"]["data"]["m_X"]
+    bones = [AvatarBone(names.get(h, "").rpartition("/")[2], pose, n) for n, (h, pose) in enumerate(zip(skeleton["m_ID"], poses))]
+    for bone, node in zip(bones, skeleton["m_Node"]):
+        if node["m_ParentId"] >= 0:
+            bones[node["m_ParentId"]].m_Children.append(bone)
+    return bones[0], set(names)
+
+
+def skeleton(path):
+    """The skeleton a bone belongs to ("Bip001", "Bip002" of a pet), "" when it hangs in none."""
+    return next((name for name in reversed(path.split("/")) if re.fullmatch(r"Bip\d+", name)), "")
+
+
 # --------------------------------------------------------------------------
 # Hero rig
+
+def load(store, hero_id, skin_id, dictionary, lod=3, level=(0, ())):
+    """The body of a hero in a skin. A skin this install lacks or cannot read wears the hero's own look instead;
+    rig.stand_in then says why, otherwise it is None. level: of a skin that evolves, as evolved.worn gives it."""
+    from aov.scene.flowborn import HEROES, FlowbornRig
+    if hero_id in HEROES:
+        return FlowbornRig(store, hero_id, skin_id, dictionary, lod)
+    _, info = actor_info(store, hero_id, dictionary)
+    first = next((PurePosixPath(p).name for p in info.get("ArtPrefabLOD") or [] if p), "")
+    owner = re.match(r"\d{3}", first)
+    if owner and int(owner[0]) != hero_id:               # the training dummies wear Arthur and Tel'Annas
+        hero_id = int(owner[0])
+    problem = None
+    for skin in dict.fromkeys((skin_id, 0)):
+        for detail in dict.fromkeys((lod, 3, 2, 1)):
+            try:
+                rig = HeroRig(store, hero_id, skin, dictionary, lod=detail, level=level)
+            except (ValueError, OSError, KeyError, NotImplementedError, IndexError) as exc:
+                problem = problem or str(exc)
+                continue
+            if skin != skin_id or not rig.listed:
+                rig.stand_in = problem or f"no model for skin slot {skin_id} in this install"
+            return rig
+    raise ValueError(problem)
+
 
 class HeroRig:
     """A hero prefab added to a glTF scene with TRS nodes for every transform."""
 
-    def __init__(self, store, hero_id, skin_id, dictionary, lod=3):
+    stand_in = None                                      # why another look is worn than the one asked for
+
+    def __init__(self, store, hero_id, skin_id, dictionary, lod=3, level=(0, ())):
         self.hero_id, self.skin_id = hero_id, skin_id
         self.actor_member, self.info = actor_info(store, hero_id, dictionary)
-        self.bundle, self.prefab = at_detail(store, hero_id, skin_prefab(self.info, hero_id, skin_id), lod)
+        self.listed = []
+        prefab = dressed(skin_prefab(self.info, hero_id, skin_id, self.listed), hero_id, skin_id, *level)
+        self.bundle, self.prefab = at_detail(store, hero_id, prefab, lod)
         self.index = ObjectIndex(store, self.bundle)
         env, _ = store.bundle(self.bundle)
-        roots = [o.read() for o in env.objects
-                 if o.type.name == "GameObject" and o.read().m_Name == self.prefab]
-        if len(roots) != 1:
-            raise ValueError(f"{self.bundle} has {len(roots)} roots named {self.prefab}")
-        self.root_object = roots[0]
+        self.root_object = prefab_root(env, self.prefab)
         components = {pair.component.type.name: pair.component for pair in self.root_object.m_Component}
         self.root_transform = components["Transform"].read()
         self.skin_transform = self.root_transform
         self.skeleton_source = "skin"
-        if self._needs_external_skeleton():
+        own = self._avatar(components)
+        if self._needs_external_skeleton() and own:
+            self.root_transform, self.skeleton_source = own, "avatar"
+        elif self._needs_external_skeleton():
             # Modular skins (Tulen 19011) ship a body mesh whose renderer has no
             # bone list; the game binds it by bone-path hash (CRC32) to the
             # hero's base skeleton. Build the hierarchy from the base LOD3.
             base_prefab = skin_prefab(self.info, hero_id, 0)
             base_env, _ = store.bundle(main_bundle(store, hero_id, base_prefab))
-            base_roots = [o.read() for o in base_env.objects
-                          if o.type.name == "GameObject" and o.read().m_Name == base_prefab]
-            if len(base_roots) != 1:
-                raise ValueError(f"base skeleton {base_prefab} not found")
             base_components = {pair.component.type.name: pair.component
-                               for pair in base_roots[0].m_Component}
+                               for pair in prefab_root(base_env, base_prefab).m_Component}
             self.root_transform = base_components["Transform"].read()
             self.skeleton_source = base_prefab
         self.paths = self._transform_paths()
-        self.actions = action_clips(store, hero_id, dictionary)
+        known = store.__dict__.setdefault("action_clips", {})      # the same for every skin of the hero
+        self.actions = known.get(hero_id) or known.setdefault(hero_id, action_clips(store, hero_id, dictionary))
         self.clip_sources = {}
         self.clips = {}
         self.alias = StateNames({})
@@ -511,24 +701,26 @@ class HeroRig:
                     controller = self.index.objects[(animator.m_Controller.m_PathID, kind)][0]
             if controller is None:
                 raise ValueError(f"{self.prefab}: Animator controller is not in the bundle or its dependencies")
-            tree = controller.read_typetree()
+            rows, tree = controller_clips(controller, self.index)
             clips = {}
-            for pointer in tree.get("m_AnimationClips", []):
-                found = self.index.objects.get((pointer["m_PathID"], "AnimationClip"))
-                if found is None:
-                    continue
-                clip_tree = found[0].read_typetree()
+            for name, found in rows:
                 try:
-                    clip = decode_muscle_clip(clip_tree, self.paths)
+                    clips.setdefault(name, decode_muscle_clip(found.read_typetree(), self.paths))
                 except ValueError:
                     continue
-                clips.setdefault(clip.name, clip)
             self._add_clips(clips, "skin")
             self.alias = controller_states(tree, self.index)
         else:
             raise ValueError(f"{self.prefab} has neither Animation nor Animator ({sorted(components)})")
+        for name in [n for n in self.clips if n.endswith("_girl")]:        # Dolia 5 is a girl or a fish, with clips for both
+            self._add_clips({name[:-5]: self.clips[name]}, self.clip_sources[name])
+        for name in ("Idle", "Run", "Dead"):             # a few skins of Kaine, Moren and Dolia write "idle" or "Idle_1"
+            if name not in self.clips:
+                like = sorted((n for n in self.clips if re.fullmatch(rf"{name}(_?\d+)?", n, re.I)), key=len)
+                if like:
+                    self.clips[name], self.clip_sources[name] = self.clips[like[0]], self.clip_sources[like[0]]
         if "Idle" not in self.clips:
-            raise ValueError(f"{self.prefab} has no decodable Idle clip")
+            raise ValueError(f"{self.prefab} has no decodable Idle clip among {sorted(self.clips)[:12]}")
 
     def _skin_renderers(self):
         """(owner name, SkinnedMeshRenderer) for active renderers of the skin prefab."""
@@ -536,17 +728,30 @@ class HeroRig:
 
         def walk(transform):
             game_object = transform.m_GameObject.read()
-            if not game_object.m_IsActive:
+            if not game_object.m_IsActive and transform is not self.skin_transform:      # the game itself switches the root on
                 return
             for pair in game_object.m_Component:
                 if pair.component.type.name == "SkinnedMeshRenderer":
                     renderer = pair.component.read()
-                    if renderer.m_Enabled:
+                    if renderer.m_Enabled and renderer.m_Mesh.m_PathID:
                         out.append((game_object.m_Name, renderer))
             for child in transform.m_Children:
                 walk(child.read())
         walk(self.skin_transform)
-        return out
+        if getattr(self, "index", None) is None:
+            return out
+        return [row for row in out if not row[0].startswith("BG_") and not is_glow(self.index, row[1])] or out      # BG_: the rocks round the hero screen
+
+    def _avatar(self, components):
+        """The skeleton in the Avatar, if it knows every bone of the meshes; else None."""
+        if "Animator" not in components:
+            return None
+        found = self.index.objects.get((components["Animator"].read().m_Avatar.m_PathID, "Avatar"))
+        if found is None:
+            return None
+        root, known = avatar_skeleton(found[0].read_typetree())
+        wanted = {h for _, r in self._skin_renderers() for h in self.index.get(r.m_Mesh, "Mesh")[0].read().m_BoneNameHashes}
+        return root if wanted and wanted <= known else None
 
     def _needs_external_skeleton(self):
         for _, renderer in self._skin_renderers():
@@ -615,7 +820,7 @@ class HeroRig:
             scene.data["nodes"][parent_node]["children"].append(node)
             self.nodes[path] = node
             self.rest[path] = {"translation": translation, "rotation": rotation, "scale": scale}
-            by_path_id[transform.object_reader.path_id] = node
+            by_path_id.update(dict.fromkeys([transform.object_reader.path_id, *getattr(transform, "same", ())], node))
             for child in transform.m_Children:
                 child_transform = child.read()
                 child_name = child_transform.m_GameObject.read().m_Name
@@ -624,12 +829,144 @@ class HeroRig:
         scene.data["nodes"][parent].setdefault("children", [])
         build(self.root_transform, "", parent)
         root_node = self.nodes[""]
-        self.meshes = []
+        self.meshes, self.left_out = [], []
+        self.bones, self.drawn = by_path_id, {}          # drawn: renderer -> node of its mesh
         for transform_owner, renderer in self._skin_renderers():
-            self._add_skinned(scene, renderer, by_path_id, root_node, transform_owner)
+            self._draw(scene, renderer, transform_owner)
         if not self.meshes:
-            raise ValueError(f"{self.prefab} has no active skinned mesh")
+            raise ValueError(f"{self.prefab} has no skinned mesh that can be drawn {self.left_out or ''}".strip())
+        if self.left_out and sum(m["vertices"] for m in self.left_out) > sum(m["vertices"] for m in self.meshes):
+            raise ValueError(f"{self.prefab}: most of the body cannot be read: {self.left_out}")
         return root_node
+
+    def _draw(self, scene, renderer, name):
+        """Adds one mesh; returns its node, or None if it cannot be read."""
+        before, size, root_node = {k: len(v) for k, v in scene.data.items() if isinstance(v, list)}, len(scene.bin), self.nodes[""]
+        try:
+            self._add_skinned(scene, renderer, self.bones, root_node, name)
+        except (ValueError, IndexError) as exc:          # a glow or a trail must not cost the whole body
+            for table, length in before.items():
+                del scene.data[table][length:]
+            del scene.bin[size:]
+            found = self.index.objects.get((renderer.m_Mesh.m_PathID, "Mesh"))
+            self.left_out.append({"mesh": name, "vertices": vertex_count(found[0].read()) if found else 0, "why": str(exc)})
+            return None
+        node = (scene.data["nodes"][root_node]["children"] or [None])[-1]
+        self.drawn[getattr(getattr(renderer, "object_reader", None), "path_id", name)] = node
+        return node
+
+    # ----------------------------------------------------------------------
+    # Parts that clips switch on and off: a box to hide in, a second weapon, the props of a dance
+
+    def _switched(self):
+        """What there is to switch: a row for every mesh of the prefab, switched off or not. Empty if no clip switches anything."""
+        if "switched" in self.__dict__:
+            return self.switched
+        self.switched, clips, paths = [], {}, {}
+        for name, clip in self.clips.items():
+            rows = {key: curve for key, curve in clip.floats.items() if key[1] in ("m_IsActive", "m_Enabled")}
+            if rows:
+                clips[name] = rows
+
+        def walk(transform, path, above):
+            game_object = transform.m_GameObject.read()
+            paths[transform.object_reader.path_id] = path
+            if path:
+                above = {**above, (path, "m_IsActive"): bool(game_object.m_IsActive)}
+            for pair in game_object.m_Component:
+                if pair.component.type.name == "SkinnedMeshRenderer":
+                    renderer = pair.component.read()
+                    if renderer.m_Mesh.m_PathID and not game_object.m_Name.startswith("BG_") and not is_glow(self.index, renderer):
+                        switches = {**above, (path, "m_Enabled"): bool(renderer.m_Enabled)}
+                        used = {name: found for name, rows in clips.items() if (found := {k: rows[k] for k in switches if k in rows})}
+                        self.switched.append({"renderer": renderer, "name": game_object.m_Name, "path": path, "switches": switches, "clips": used})
+            for child in transform.m_Children:
+                child = child.read()
+                name = child.m_GameObject.read().m_Name
+                walk(child, f"{path}/{name}" if path else name, above)
+        walk(self.skin_transform, "", {})
+        for row in self.switched:                        # a pet or a disguise has a skeleton beside the body's
+            found = {skeleton(paths.get(bone.m_PathID, "")) for bone in row["renderer"].m_Bones}
+            row["beside"] = found.pop() if len(found) == 1 and not found & {"", "Bip001"} else None
+        return self.switched
+
+    def _shown(self, row, segments, times, events):
+        """Whether a part is to be seen at each time. A clip that says nothing leaves a switch as the last one put it; what was
+        before the first clip is taken from Idle, in which every actor begins. events: what skills say, {path: 1 on, -1 off, 0}."""
+        state = dict(row["switches"])
+        read = lambda curve, at: np.asarray(curve(np.atleast_1d(np.asarray(at, float)))).reshape(-1) > .5
+        for key, curve in row["clips"].get("Idle", {}).items():
+            state[key] = bool(read(curve, 0)[0])
+        out = {key: np.full(len(times), value) for key, value in state.items()}
+        for seg in segments:
+            mask = (times >= seg["start"]) & (times < seg["end"])
+            for key, curve in row["clips"].get(seg["clip"], {}).items():
+                if mask.any():
+                    out[key][mask] = read(curve, self._local_times(seg, times[mask]))
+                out[key][times >= seg["end"]] = read(curve, self._local_times(seg, np.array([seg["end"]]) - 1e-4))[0]
+        for path, said in events.items():
+            if (path, "m_IsActive") in out:
+                out[path, "m_IsActive"] = np.where(said == 0, out[path, "m_IsActive"], said > 0)
+        return np.all(list(out.values()), axis=0)
+
+    def dress(self, scene, segments, times, poses, events=None):
+        """Shows the parts that clips and skills switch on and hides those they switch off. poses (of pose_tracks) gets the tracks this takes."""
+        times, events = np.asarray(times, float), events or {}
+        rows = self._switched()
+        if not events and not any(row["clips"] for row in rows):
+            return poses
+        seen = [self._shown(row, segments, times, events) for row in rows]
+        for number, row in enumerate(rows):
+            shown, node = seen[number], self.drawn.get(row["renderer"].object_reader.path_id)
+            if row["beside"] and "Idle" not in row["clips"]:      # the limbs of a disguise go with it, though no clip names them
+                others = [seen[k] for k, other in enumerate(rows) if other["beside"] == row["beside"] and "Idle" in other["clips"]]
+                shown = shown & np.any(others, axis=0) if others else shown
+            if node is None and shown.any() and not all(row["switches"].values()):
+                node = self._draw(scene, row["renderer"], row["name"])
+            if node is None or shown.all():
+                continue
+            if not shown.any():
+                for key in ("mesh", "skin"):
+                    scene.data["nodes"][node].pop(key, None)
+                scene.data["nodes"][node]["name"] += " (not used)"
+                continue
+            self._switch(scene, scene.data["nodes"][node], f"#{number}", shown, poses, len(times))
+        return poses
+
+    def _switch(self, scene, mesh_node, key, shown, poses, count):
+        """Gives a mesh joints of its own below one node, whose size is the switch: it folds into one point, whatever its bones do."""
+        from aov.scene.show_rig import matrices, parts
+        nodes, root = scene.data["nodes"], self.nodes[""]
+        above, waiting, paths = {}, [root], {node: path for path, node in self.nodes.items()}
+        while waiting:
+            k = waiting.pop()
+            for child in nodes[k].get("children", []):
+                above[child] = k
+                waiting.append(child)
+        world = {root: np.tile(np.eye(4), (count, 1, 1))}
+
+        def place(node):
+            if node not in world:
+                rest = self.rest.get(paths.get(node)) or {k: nodes[node].get(k, d) for k, d in (("translation", [0, 0, 0]), ("rotation", [0, 0, 0, 1]), ("scale", [1, 1, 1]))}
+                world[node] = place(above[node]) @ matrices(poses.get(paths.get(node), {}), rest, count)
+            return world[node]
+        skin = dict(scene.data["skins"][mesh_node["skin"]])
+        own = []
+        for number, joint in enumerate(skin["joints"]):
+            tracks = parts(place(joint))
+            own.append(self._extra(scene, f"{key}.{number}", {k: v[0] for k, v in tracks.items()}))
+            poses[f"{key}.{number}"] = tracks
+        switch = self._extra(scene, key, {"translation": np.zeros(3), "rotation": np.array([0., 0, 0, 1]), "scale": np.ones(3)})
+        nodes[switch]["children"] = own
+        nodes[root]["children"].append(switch)
+        poses[key] = {"scale": np.where(shown[:, None], 1., 1e-4) * np.ones(3)}      # not 0: Blender's importer divides by it
+        mesh_node["skin"] = scene.add("skins", {**skin, "joints": own})
+
+    def _extra(self, scene, path, rest):
+        """A node that no transform of the prefab stands for; its path starts with "#"."""
+        self.nodes[path] = scene.add("nodes", {"name": f"{self.prefab} {path}", **{k: [float(x) for x in v] for k, v in rest.items()}})
+        self.rest[path] = rest
+        return self.nodes[path]
 
     def _game_object_at(self, path):
         transform = self.root_transform
@@ -640,12 +977,14 @@ class HeroRig:
 
     def _add_skinned(self, scene, renderer, by_path_id, root_node, name):
         mesh = read_mesh(self.index.get(renderer.m_Mesh, "Mesh"))
-        materials = [add_material(scene, self.index, m) for m in renderer.m_Materials]
+        materials = [add_material(scene, self.index, m) for m in coats(self.index, renderer, len(mesh.m_SubMeshes))]
         primitives = skinned_primitives(scene, renderer, mesh, materials)
         binds = np.asarray([[[getattr(m, f"e{i}{j}") for j in range(4)] for i in range(4)]
                             for m in mesh.m_BindPose])
         joints = []
-        if renderer.m_Bones:
+        # A list of bones that does not fit the mesh, or is empty: the game then goes by the hashes of their names.
+        fits = len(renderer.m_Bones) == len(binds) and all(b.m_PathID for b in renderer.m_Bones)
+        if renderer.m_Bones and (fits or len(mesh.m_BoneNameHashes) != len(binds)):
             for bone in renderer.m_Bones:
                 if bone.m_PathID not in by_path_id:
                     raise ValueError(f"{name}: bone {bone.m_PathID} is outside the prefab")
@@ -710,7 +1049,7 @@ class HeroRig:
     def pose_tracks(self, segments, times):
         """Evaluate a clip timeline (see hero_timeline) to per-node glTF TRS arrays."""
         times = np.asarray(times, dtype=np.float64)
-        paths = [p for p in self.nodes if p]
+        paths = [p for p in self.nodes if p and p[0] != "#"]
         out = {path: {prop: np.tile(rest, (len(times), 1)) for prop, rest in self.rest[path].items()}
                for path in paths}
         animated = set()

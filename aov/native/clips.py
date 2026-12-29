@@ -189,8 +189,8 @@ def within(angle, start, end):
     return start <= angle <= end if start <= end else angle >= start or angle <= end
 
 
-def hidden_nodes(rows, statics, names, ticks):
-    """{node path: mask over the frames} of parts the game hides; names: the transform paths of the rig."""
+def node_states(rows, statics, names, ticks):
+    """{node path: per frame 1 switched on, -1 switched off, 0 not spoken of}; names: the transform paths of the rig."""
     found = {}
     for row in rows:
         data = statics[row["data"]]
@@ -200,12 +200,17 @@ def hidden_nodes(rows, statics, names, ticks):
         node = data["node"]
         paths = [p for p in names if p == node or p.endswith("/" + node) or data.get("fuzzyMatching") and node in p.rsplit("/", 1)[-1]]
         for path in paths:
-            mask = found.setdefault(path, np.zeros(ticks, bool))
+            state = found.setdefault(path, np.zeros(ticks, np.int8))
             stop = ticks if row["end"] is None else row["end"]
-            mask[row["frame"]:stop] = not shown
+            state[row["frame"]:stop] = 1 if shown else -1
             if row["kind"].endswith("Duration") and stop < ticks:
-                mask[stop:] = shown
-    return {p: m for p, m in found.items() if m.any()}
+                state[stop:] = -1 if shown else 1
+    return found
+
+
+def hidden_nodes(rows, statics, names, ticks):
+    """{node path: mask over the frames} of parts the game hides."""
+    return {path: state < 0 for path, state in node_states(rows, statics, names, ticks).items() if (state < 0).any()}
 
 
 def model_hidden(rows, statics, ticks):

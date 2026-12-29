@@ -42,8 +42,9 @@ Vẫn là ba giây đó, chỉ đổi chỗ đặt camera.
 
 ## Chạy thử
 
-Cần máy Linux và điện thoại Android đã root, có cài game bản Việt Nam.
-[Cài đặt một lần](docs/USER_GUIDE.vi.md#cài-đặt-một-lần), rồi:
+Có app với cửa sổ đồ họa, và mọi việc trong app đều làm được bằng lệnh. Cả hai cần PC và điện thoại Android đã root, có cài game bản Việt Nam.
+App đóng gói cho Linux, Windows và macOS: [cách cài](docs/USER_GUIDE.vi.md#dùng-app-đóng-gói-sẵn). Còn dùng lệnh trên Linux thì
+[cài đặt một lần](docs/USER_GUIDE.vi.md#cài-đặt-một-lần), rồi:
 
 ```sh
 # chép dữ liệu và replay từ điện thoại
@@ -102,6 +103,7 @@ flowchart LR
 
 - [h3x4n1um/AoV-Zstd](https://github.com/h3x4n1um/AoV-Zstd) (GPL-3.0): từ điển Zstandard `zstd_dict.bin` để giải nén tài nguyên của game. Repo này không kèm file đó, bạn tải từ nguồn.
 - [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg): bảng codebook `packed_codebooks_aoTuV_603.bin` để đọc âm thanh Wwise.
+- [Gogh](https://github.com/Gogh-Co/Gogh) (MIT, Apache 2.0): các bảng màu của app.
 - Unicorn, UnityPy, Blender và FFmpeg.
 
 Game, model và âm thanh thuộc về nhà phát hành Liên Quân Mobile. Ngoài mấy ảnh minh họa, repo không chứa file game. Đây là dự án phi thương mại của fan, không liên quan tới Garena hay Tencent, dùng để xem lại và quay những trận đã đánh xong. Nó không sửa game và không được dùng trong trận đang diễn ra.

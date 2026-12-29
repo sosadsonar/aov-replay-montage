@@ -21,6 +21,7 @@ import wave
 import numpy as np
 
 from aov import paths
+from aov.replay import multi_kill
 from aov.replay.replay_motion import TICK
 from aov.scene import wem
 from aov.scene.wwise_index import PITCH, VOLUME, Index, fnv1
@@ -29,7 +30,6 @@ RATE = wem.RATE
 KINDS = ("PlayHeroSoundTick", "PlayHeroSoundDuration", "PlaySoundTick")
 HERO_FOLDER, SHARED_FOLDER = "Prefab_Characters/Prefab_Hero/", "Prefab_Characters/Prefab_Hero/commonresource"
 MULTI_KILL = {2: "DoubleKill", 3: "TripleKill", 4: "QuadraKill", 5: "PentaKill"}
-MULTI_KILL_SECONDS = 10.0                 # our reading of the game's rule, not taken from its code
 LANGUAGE = "Vietnamese"                   # folder of the spoken sounds, before any other language
 
 
@@ -115,7 +115,7 @@ def announcements(record, focus):
             continue
         time, side = death["frame"] * TICK, "Self" if camps[killer] == camps[focus] else "Enemy"
         count, before = streak.get(killer, (0, -99))
-        count = count + 1 if time - before <= MULTI_KILL_SECONDS else 1
+        count = count + 1 if multi_kill.goes_on(count, time - before) else 1
         streak[killer] = count, time
         if first:
             rows.append((time, "First_Blood"))
@@ -185,7 +185,7 @@ def mix(sounds, index, seconds, listener=None, clock=None, places=None):
         piece = audio[skip:skip + len(stem) - max(first, 0)]
         if len(piece):
             stem[max(first, 0):max(first, 0) + len(piece)] += piece * gain
-    size, fade = int(length * RATE), int(.25 * RATE)
+    size, fade = int(length * RATE), min(int(.25 * RATE), int(length * RATE) // 2)     # a piece may be a single picture long
     for key, stem in stems.items():
         stems[key] = stem[:size].copy()
         stems[key][-fade:] *= np.linspace(1, 0, fade)[:, None]
@@ -231,10 +231,10 @@ def open_match(match, run=False):
     return load(match, roster, run=run), roster
 
 
-def render(track, roster, focus, start, seconds, output, *, stems=True, times=None, yaw=0.0, index=None):
+def render(track, roster, focus, start, seconds, output, *, stems=True, times=None, yaw=0.0, index=None, without=()):
     """Writes the sound of a clip: output (.flac, .ogg, .wav: all of it) and, with stems, one FLAC per stem beside it.
 
-    focus: roster index of the hero heard as the player; times: contents of times.json of render_clip.py.
+    focus: roster index of the hero heard as the player; without: match seconds after which nobody of the game speaks; times: contents of times.json of render_clip.py.
     """
     output, index, clock = Path(output), index or load_index(), None
     if times:
@@ -243,6 +243,8 @@ def render(track, roster, focus, start, seconds, output, *, stems=True, times=No
         seconds = float(moments[-1])
     back = {column: key for key, column in track.index.items()}
     sounds, missing = collect(track.record, index, start, seconds, back[focus], {back[i]: p["skinId"] for i, p in enumerate(roster)})
+    for moment in without:                               # a voice chosen for this second is put there later: no spoken words of the game around it
+        sounds = [s for s in sounds if s["stem"] not in ("voices", "announcer") or not -.3 <= s["time"] + start - moment <= 2.0]
     ticks = np.arange(track.last + 1) * TICK - start
 
     def place(actor, time):

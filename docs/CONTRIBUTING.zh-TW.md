@@ -31,7 +31,7 @@
 
 | 變數 | 預設值 | 用途 |
 | --- | --- | --- |
-| `AOV_LAB` | `~/aov-lab` | 每個遊戲版本一個 lab |
+| `AOV_LAB` | `~/aov-lab` | 一個 lab 放一個遊戲版本；更新會覆蓋，`--keep-old` 另開一個 |
 | `AOV_BLENDER` | PATH 裡的 `blender` | 例如 `/snap/bin/blender` |
 
 ```sh
@@ -40,6 +40,18 @@ python -m aov.native.vm                          # 1000 / 1000 times：模擬器
 python -m aov.native.build                       # 找到的位址和 offset
 python -m aov.update --no-phone --play 60        # 跑一場對戰的 60 秒
 ```
+
+## 打包下載檔
+
+`tools/package.py` 會把程式連同完整的 Python、FFmpeg 和關鍵影格腳本，打包成目前作業系統用的檔案；`tools/smoke.py` 接著測試這份打包檔：函式庫、影片、視窗與指令。兩者都由 GitHub 執行（`.github/workflows/build.yml`）：
+
+| 時機 | 執行內容 |
+| --- | --- |
+| 修改不只文件的 push 或 pull request | 在 Linux 上跑測試 |
+| `v0.1.0` 這類標籤 | Linux、Windows、macOS，並建立附檔案的正式版本 |
+| Actions > build > Run workflow | 你勾選的系統；檔案 3 天後刪除 |
+
+打包檔絕不包含遊戲檔案。遊戲更新後，玩家從自己的手機重新複製即可；只有程式碼需要修改時才需要新的打包檔。
 
 ## 整體架構
 
@@ -64,6 +76,7 @@ flowchart TD
 | `aov/native` | 模擬器、對戰、紀錄。和遊戲版本有關的都在 `build.py` |
 | `aov/tables` | 設定表、英雄名稱、地圖 |
 | `aov/scene` | GLB、特效、聲音、匯出指令 |
+| `aov/studio` | 桌面程式；介面文字在 `locales/`，見 [I18N](I18N.md) |
 | `blender/` | 在 Blender 裡執行，不能 import `aov` |
 
 細節請看（英文）：[NATIVE_VM](NATIVE_VM.md)（執行遊戲程式）、[MONTAGE_EXPORT](MONTAGE_EXPORT.md)（畫面與聲音）。

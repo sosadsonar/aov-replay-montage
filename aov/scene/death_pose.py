@@ -57,7 +57,7 @@ def bake_collapse(scene, rig, facing_node, poses, age, ground_offset):
     idle = rig.pose_tracks([{"clip": "Idle", "start": 0, "end": 1, "fade": 0}], [.2])
     relax = np.clip((elapsed - .10) / .32, 0, 1)
     relax = relax**2 * (3 - 2*relax)
-    changed = set(poses) | set(idle)
+    changed = {path for path in set(poses) | set(idle) if path[:1] != "#"}      # "#": joints of a part that is switched
     for path in changed:
         tracks = poses.setdefault(path, {
             prop: np.tile(value, (len(age), 1)) for prop, value in rig.rest[path].items()

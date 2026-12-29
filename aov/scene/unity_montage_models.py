@@ -88,9 +88,39 @@ def _read_plain_bundles():
         # The game's engine adds fields (Yarp lightmaps) that the stock layouts of UnityPy lack; bundles that carry
         # their type trees tell the real layout to those that do not.
         if given is None and not (self.serialized_type and self.serialized_type.node):
-            given = LAYOUTS.get(self.class_id)
+            given = LAYOUTS.get(self.class_id) or _renderer(self.class_id, own_node(self, None))
         return own_node(self, given)
     ObjectReader._get_typetree_node = node
+
+
+def _renderer(class_id, stock):
+    """The layout of a kind of renderer no bundle has described yet: all renderers begin alike, so the beginning is that of one the game did describe."""
+    known = next((LAYOUTS[k] for k in RENDERERS if k in LAYOUTS), None)
+    if class_id not in RENDERERS or known is None:
+        return None
+    end = lambda node: next(k for k, part in enumerate(node.m_Children) if part.m_Name == "m_SortingOrder") + 1
+    values = {k: getattr(stock, k) for k in ("m_Level", "m_Type", "m_Name", "m_ByteSize", "m_Version", "m_TypeFlags", "m_VariableCount", "m_Index", "m_MetaFlag") if getattr(stock, k, None) is not None}
+    LAYOUTS[class_id] = type(stock)(**values, m_Children=[*known.m_Children[:end(known)], *stock.m_Children[end(stock):]])
+    return LAYOUTS[class_id]
+
+
+def _keep_type_trees():
+    """The bundles repeat the same descriptions of their types; reading each only once halves the time a bundle takes."""
+    from UnityPy.helpers import TypeTreeNode as module
+    node, known = module.TypeTreeNode, {}
+    original = node.parse_blob.__func__
+
+    def parse_blob(cls, reader, version):
+        start = reader.Position
+        count, words = reader.read_int(), reader.read_int()
+        size = module._get_blob_node_struct(reader.endian, version)[0].size * count + words
+        key = version, reader.endian, count, reader.read_bytes(size)
+        if key not in known:
+            reader.Position = start
+            known[key] = original(cls, reader, version)
+        reader.Position = start + 8 + size
+        return known[key]
+    node.parse_blob = classmethod(lambda cls, reader, version: (original if version >= 23 else parse_blob)(cls, reader, version))
 
 
 def _learn_layouts(environment):
@@ -100,8 +130,10 @@ def _learn_layouts(environment):
             LAYOUTS.setdefault(entry.class_id, kind.node)
 
 
+RENDERERS = 23, 199, 137, 96, 120                       # MeshRenderer, ParticleSystemRenderer, SkinnedMeshRenderer, TrailRenderer, LineRenderer
 LAYOUTS = {}                                            # class id -> type tree seen in the game's own bundles
 _read_plain_bundles()
+_keep_type_trees()
 
 
 def unpack_bundle(path):

@@ -65,6 +65,7 @@ def prepare_pictures(scene):
     # camera over the lens between samples blurs everything by its own distance.
     scene.eevee.use_bokeh_jittered = True
     scene.eevee.bokeh_max_size = 0
+    scene.eevee.use_shadows = False                      # there is no lamp, yet preparing its shadows takes half the time
     scene.render.metadata_input = "SCENE"
     for name in dir(scene.render):
         if name.startswith("use_stamp_"):
@@ -110,7 +111,8 @@ class Nodes:
         return node.outputs[0]
 
 
-def build_material(number, row, player, images):
+def build_material(number, row, player, images, light_share=1.0):
+    """light_share: how much of the light stays that effects add to what is behind them; many on one spot are a white hole otherwise."""
     material = bpy.data.materials.new(f"effect {number} {row['name']}")
     material.use_nodes = True
     tree = material.node_tree
@@ -202,6 +204,8 @@ def build_material(number, row, player, images):
         elif source == 4:
             passing = n.math("SUBTRACT", passing, c)
         through.append(passing)
+        if light_share != 1 and target in (1, 7):
+            light[-1] = n.math("MULTIPLY", light[-1], float(light_share))
     if not (isinstance(discard, float) and discard == 0.0):
         keep = n.math("SUBTRACT", 1.0, discard) if not isinstance(discard, float) else 1.0 - discard
         light = [n.math("MULTIPLY", v, keep) for v in light]
@@ -219,10 +223,10 @@ def build_material(number, row, player, images):
 
 
 class EffectShow:
-    def __init__(self, scene, folder, eye=None):
+    def __init__(self, scene, folder, eye=None, light=1.0):
         """eye() -> (world matrix, is it orthographic) of whoever looks, or None for the scene's camera."""
         self.eye = eye or (lambda: None)
-        self.player, self.folder = EffectPlayer(folder), Path(folder)
+        self.player, self.folder, self.light = EffectPlayer(folder), Path(folder), light
         self.images, self.materials, self.pool, self.failed = {}, {}, {}, {}
         for key in self.player.data["textures"]:
             image = bpy.data.images.load(str(self.folder / "textures" / f"{key}.png"))
@@ -236,22 +240,24 @@ class EffectShow:
         if number not in self.materials:
             row = self.player.materials[number]
             try:
-                self.materials[number] = build_material(number, row, self.player, self.images)
+                self.materials[number] = build_material(number, row, self.player, self.images, self.light)
             except (ValueError, KeyError) as exc:
                 self.failed[row["name"]] = str(exc)
                 self.materials[number] = None
         return self.materials[number]
 
-    def camera(self, scene):
-        matrix, self.flat = self.eye() or (scene.camera.matrix_world, scene.camera.data.type == "ORTHO")
+    def camera(self, scene, graph=None):
+        """While an animation renders only the render's own graph has the camera of this frame; the original stays behind."""
+        seen = scene.camera.evaluated_get(graph) if graph else scene.camera
+        matrix, self.flat = self.eye() or (seen.matrix_world, seen.data.type == "ORTHO")
         turn = lambda v: np.array([v[0], v[2], v[1]], float)
         axes = matrix.to_3x3().normalized()
         return Camera(turn(matrix.translation), turn(axes.col[0]), turn(axes.col[1]), -turn(axes.col[2]))
 
-    def update(self, scene, time=None):
+    def update(self, scene, time=None, graph=None):
         if time is None:
             time = scene.frame_current_final / (scene.render.fps / scene.render.fps_base)
-        camera = self.camera(scene)
+        camera = self.camera(scene, graph)
         used = {}
         front = FRONT_LENS if scene.camera and scene.camera.data.dof.use_dof else FRONT
         draws = self.player.draws(time, camera)
@@ -304,9 +310,9 @@ def fill(mesh, points, triangles, attributes):
 def install(scene, folder):
     show = EffectShow(scene, folder)
 
-    def on_frame(changed, *_):
+    def on_frame(changed, graph=None):
         if changed == scene:
-            show.update(scene)
+            show.update(scene, graph=graph)
     bpy.app.handlers.frame_change_post.append(on_frame)
     show.update(scene)
     return show

@@ -1,11 +1,13 @@
 """Build a 5v5 montage using only the local replay and game assets."""
 import math
+import re
 import subprocess
 import zipfile
 from pathlib import Path
 
 import numpy as np
 
+from aov.scene import evolved
 from aov.scene.death_pose import CORPSE_SECONDS, bake_collapse
 from aov.core.game_assets import shared_store
 from aov.replay.replay_motion import TICK
@@ -161,7 +163,7 @@ def add_actor(scene, store, player, dictionary, states, facing, position, times,
     checkpoint = {key: len(items) for key, items in scene.data.items() if isinstance(items, list)}
     binary_length = len(scene.bin)
     try:
-        rig = hero_rig(store, player["heroId"], player["skinId"], dictionary, lod)
+        rig = hero_rig(store, player["heroId"], player["skinId"], dictionary, lod, player.get("evolved", (0, ())))
         rig.add_to_scene(scene, facing_node)
     except (ValueError, OSError, KeyError, NotImplementedError, IndexError) as exc:
         for table, length in checkpoint.items():
@@ -188,7 +190,7 @@ def add_actor(scene, store, player, dictionary, states, facing, position, times,
         bones, channels, model, body = add_body(scene, rig, facing_node, series, times, start, base_speed, other_rig)
         if "Dead" not in rig.clips:
             extra.extend(bake_collapse(scene, rig, facing_node, model.parts[0][1], age, ground_y - position[0, 1]))
-        return bones, extra + channels, {"mode": "rig", "prefab": rig.prefab, "clips": body["clips"], "models": body["models"],
+        return bones, extra + channels, {"mode": "rig", "prefab": rig.prefab, "stand_in": rig.stand_in, "clips": body["clips"], "models": body["models"],
                                          "skeleton": rig.skeleton_source, "_rig": rig, "_model": model,
                                          "_heading": np.array([a or 0 for a in angles], float)}
     window = (start, start + times[-1] + 1e-6)
@@ -199,17 +201,20 @@ def add_actor(scene, store, player, dictionary, states, facing, position, times,
     for row in segments:
         if row["clip"] not in rig.clips:
             row["clip"] = "Idle"
-    poses = rig.pose_tracks(segments, times)
+    poses = rig.dress(scene, segments, times, rig.pose_tracks(segments, times))
     extra.extend(bake_collapse(scene, rig, facing_node, poses, age, ground_y - position[0, 1]))
     return [(rig.nodes[path], values) for path, values in poses.items()], extra, {
-        "mode": "rig", "prefab": rig.prefab, "clips": sorted({row["clip"] for row in segments}),
+        "mode": "rig", "prefab": rig.prefab, "stand_in": rig.stand_in, "clips": sorted({row["clip"] for row in segments}),
         "skeleton": rig.skeleton_source, "_rig": rig}
 
 
-def other_model(store, library, resource):
-    """Rig of a model a hero turns into, or None."""
+def other_model(store, library, resource, skins=None):
+    """Rig of a model a hero turns into, or None. The game looks for it as it does for effects (ParticleUtil.InitLodParam): first the one of the
+    skin. skins: {hero id: skin slot} of the match; the folder of the model says whose it is, for some turn others into animals."""
     from aov.scene.unit_rigs import PrefabRig
-    found = library.find(resource)
+    owner = re.search(r"/(\d{3})_[^/]*/[^/]*$", resource.replace("\\", "/"))
+    hero = int(owner[1]) if owner else 0
+    found = library.find(resource, hero, (skins or {}).get(hero, 0))
     if found is None:
         return None
     try:
@@ -348,6 +353,8 @@ def build_game_files(args):
         raise ValueError("map 20011 montage requires ten uniquely mapped replay actors")
     for p in roster:
         p["hero_name"] = catalog.get(str(p["heroId"]), {}).get("name") or f"Hero {p['heroId']}"
+        if (p["heroId"], p["skinId"]) in evolved.table():
+            p["evolved"] = evolved.worn(replay).get(p["actor_id"], (0, ()))
     anchor = next((i for i, p in enumerate(roster) if p["heroId"] == args.focus_hero), None)
     if anchor is None and args.focus_hero is not None:
         raise ValueError("--focus-hero must exist in the replay roster")
@@ -427,7 +434,7 @@ def build_game_files(args):
                                         facing[:, i], positions[:, i], times, start,
                                         ground_y=0 if use_art else .20, series=series,
                                         base_speed=speeds.get(player["heroId"], 3600) / 1000,
-                                        other_rig=lambda name: other_model(store, library, name),
+                                        other_rig=lambda name: other_model(store, library, name, {p["heroId"]: p["skinId"] for p in roster}),
                                         lod=getattr(args, "lod", "3"))
         root = track[0][0]
         if not clean:

@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 
+from aov.scene.effect_export import Anchor, beam_ends
 from aov.scene.effect_runtime import EffectPlayer
 from aov.scene.shaders import Pass
 
@@ -46,6 +47,38 @@ class TrailTests(unittest.TestCase):
         (path, *_), = draw(2.5, dieWithParticles=False)
         self.assertTrue(3.0 <= path[:, 0].min() and path[:, 0].max() <= 4.0)
         self.assertEqual(draw(3.1, dieWithParticles=False), [])
+
+
+class BeamTests(unittest.TestCase):
+    """A rope between two actors (MoveBeamDuration)."""
+    def ends(self, **data):
+        hand = np.tile(np.eye(4), (2, 1, 1))
+        hand[:, 1, 3] = 1.5
+        bodies = {1: Anchor([0, 1], [[0, 0, 0]] * 2, np.array([[1.0, 0]] * 2), bones={"Hand": hand}.get, bone_times=np.array([0.0, 1])),
+                  2: Anchor([0, 1], [[4, 0, 0], [8, 0, 0]], np.array([[1.0, 0]] * 2))}
+        found = beam_ends({"actors": {"self": 1, "targetId": 2}}, data, bodies.get, np.array([0, .5]))
+        return [e[:, :3, 3].round(6).tolist() for e in found]
+
+    def test_from_the_hand_to_the_moving_target(self):
+        near, far = self.ends(bindPointName="Hand", bindPosOffset=[0, 1500, 450])
+        self.assertEqual((near[0], far), ([0, 1.5, 0], [[4, 0, 0], [6, 0, 0]]))
+
+    def test_offsets_turn_with_the_body(self):
+        near, far = self.ends(bindPosOffset=[0, 1000, 500], bindDestOffet=[0, 0, 2000], bOffsetTarget=True)
+        self.assertEqual((near[0], far[0]), ([.5, 1, 0], [6, 0, 0]))         # it looks along x
+
+    def test_nobody_at_the_other_end(self):
+        self.assertIsNone(beam_ends({"actors": {"self": 1}}, {}, {}.get, np.zeros(1)))
+
+    def test_picture_repeats_with_the_length(self):
+        bands = []
+        root = lambda ages, track=None: np.eye(4)[None] if track is None else np.array([[[1.0, 0, 0, 5], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]])
+        instance = Row(root=root, far_end="far", row={"beam": {"repeat": .1}}, animated=lambda n, t: {"_MainTex_ST.z": .3})
+        player = Row(arrays={0: 1, 1: 2}, ribbon=lambda *a: bands.append(a))
+        EffectPlayer.add_beam(player, {}, instance, {"node": 0, "materials": [[7]], "order": 0, "width": 0, "color": 1, "texture_mode": 0}, 0, None)
+        path, uniforms = bands[0][5], bands[0][10]
+        self.assertEqual((path[0].tolist(), path[-1].tolist()), ([0, 0, 0], [5, 0, 0]))
+        self.assertEqual(uniforms, {"_MainTex_ST.x": .5, "_MainTex_ST.y": 1.0, "_MainTex_ST.z": .3})
 
 
 class PassTests(unittest.TestCase):

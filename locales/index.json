@@ -1,0 +1,20 @@
+{
+ "source": "en",
+ "locales": [
+  {
+   "code": "vi",
+   "name": "Tiếng Việt",
+   "short": "VI"
+  },
+  {
+   "code": "en",
+   "name": "English",
+   "short": "EN"
+  },
+  {
+   "code": "zh-TW",
+   "name": "繁體中文",
+   "short": "繁"
+  }
+ ]
+}

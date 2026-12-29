@@ -47,7 +47,7 @@ $ python -m aov.scene.export_match 1234567890 --at 3:20-3:35
 
 ## 試試看
 
-需要一台 Linux 電腦，以及已 root 並安裝越南版遊戲的 Android 手機。先完成[一次性安裝](docs/USER_GUIDE.zh-TW.md#一次性安裝)，接著執行：
+有視窗程式，也能用指令完成同樣的工作。兩者都需要電腦，以及已 root 並安裝越南版遊戲的 Android 手機。Linux、Windows、macOS 的打包版：[安裝方式](docs/USER_GUIDE.zh-TW.md#使用打包好的程式)。在 Linux 上用指令：先完成[一次性安裝](docs/USER_GUIDE.zh-TW.md#一次性安裝)，接著執行：
 
 ```sh
 # 從手機複製遊戲資料和重播
@@ -105,6 +105,7 @@ flowchart LR
 
 - [h3x4n1um/AoV-Zstd](https://github.com/h3x4n1um/AoV-Zstd)（GPL-3.0）：解開遊戲資源所需的 Zstandard 字典 `zstd_dict.bin`。本專案沒有附上，請到原處下載。
 - [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg)：讀取 Wwise 音訊所需的 `packed_codebooks_aoTuV_603.bin`。
+- [Gogh](https://github.com/Gogh-Co/Gogh)（MIT、Apache 2.0）：程式的介面配色。
 - Unicorn、UnityPy、Blender 與 FFmpeg。
 
 遊戲、模型與聲音皆屬《傳說對決》發行商所有。除了預覽圖片，本專案不含任何遊戲檔案。這是非商業性質的玩家專案，與 Garena、騰訊無關，只用來回顧和拍攝已經打完的對戰。它不會修改遊戲，也不得用在進行中的對戰。

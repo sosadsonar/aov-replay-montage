@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giọng tướng khi hạ gục</title>
+<style>
+:root { color-scheme: dark; --back: #14171c; --card: #1d2229; --line: #313842; --text: #e6e9ed; --soft: #9aa4b1; --on: #e0a64a; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr; font: 15px/1.5 system-ui, sans-serif; background: var(--back); color: var(--text); }
+header { padding: 18px 24px 14px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 20px; } header p { margin: 4px 0 0; color: var(--soft); }
+main { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; min-height: 0; }
+section { overflow: auto; padding: 14px; } #kills { border-right: 1px solid var(--line); }
+h2 { font-size: 13px; font-weight: 600; color: var(--soft); margin: 10px 8px 6px; }
+button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--on); outline-offset: 1px; }
+.kill { display: grid; grid-template-columns: 62px 1fr; width: 100%; text-align: left; padding: 8px; gap: 0 8px; }
+.kill:hover, .row:hover { background: var(--card); } .kill[aria-current=true] { background: var(--card); border-color: var(--on); }
+.kill time { color: var(--soft); font-variant-numeric: tabular-nums; } .kill small { grid-column: 2; color: var(--soft); } .kill small.set { color: var(--on); }
+.row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+.row .name { flex: 1; min-width: 0; overflow-wrap: anywhere; } .row .name small { color: var(--soft); }
+.row button { border-color: var(--line); padding: 4px 12px; } .row.set { background: #2a2417; } .row.set .pick { background: var(--on); border-color: var(--on); color: #1a1408; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 4px 8px 12px; } .bar input[type=search] { flex: 1; min-width: 160px; }
+input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; } input[type=number] { width: 78px; }
+#none { border-color: var(--line); padding: 4px 12px; } #say { color: var(--soft); padding: 8px; }
+@media (max-width: 760px) { body { height: auto; } main { grid-template-columns: 1fr; } #kills { border: 0; border-bottom: 1px solid var(--line); max-height: 38vh; } }
+</style>
+<header><h1>Giọng tướng khi hạ gục</h1><p id="film">Đang mở trận…</p></header>
+<main>
+<section id="kills" aria-label="Các pha hạ gục"></section>
+<section aria-label="Câu thoại"><div class="bar" id="bar" hidden>
+<input type="search" id="find" placeholder="Lọc theo tên, ví dụ kill" aria-label="Lọc câu thoại">
+<label>Trễ sau cú hạ <input type="number" id="late" step="0.05" min="-1" max="5" value="0.15"> giây</label>
+<label>Âm lượng <input type="number" id="gain" step="0.1" min="0" max="3" value="1"></label>
+<button id="none">Dùng tiếng mặc định của game</button></div>
+<div id="lines"></div><p id="say">Chọn một pha hạ gục ở danh sách.</p></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), player = new Audio();
+let data, heroes, now, rows = [];
+const clock = s => Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
+const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
+const chosen = at => data.voices.find(v => Math.abs(v.at - at) < .05);
+const get = async (path, body) => {
+  const r = await fetch(path, body && { method: "POST", body: JSON.stringify(body) }), out = await r.json();
+  if (!r.ok) throw Error(out.error || r.status);
+  return out;
+};
+const fail = e => { $("say").textContent = "Không làm được: " + e.message; };
+function listKills() {
+  const box = $("kills"); box.replaceChildren(); let last;
+  for (const k of data.kills) {
+    const group = k.scene ? "Có trong phim" : "Ngoài phim";
+    if (group !== last) box.append(make("h2", { textContent: last = group }));
+    const v = chosen(k.at), b = make("button", { className: "kill", onclick: () => open(k) }, make("time", { textContent: clock(k.at) }), make("span", { textContent: k.killer + " hạ " + k.victim }),
+      make("small", { className: v ? "set" : "", textContent: v ? "Đã chọn câu thoại" : k.scene ? "Cảnh " + k.scene : "" }));
+    b.setAttribute("aria-current", k === now); box.append(b);
+  }
+}
+async function open(k) {
+  now = k; listKills(); $("lines").replaceChildren(); $("bar").hidden = true; $("say").textContent = "Đang tìm giọng của " + k.killer + ". Lần đầu mất khoảng một phút.";
+  try { const found = await get("/lines/" + heroes.indexOf(k.killer)); if (now !== k) return; rows = found; } catch (e) { return fail(e); }
+  const v = chosen(k.at); $("late").value = v ? v.late : .15; $("gain").value = v ? v.gain : 1; $("bar").hidden = false; show();
+}
+function show() {
+  const word = $("find").value.toLowerCase(), v = chosen(now.at), box = $("lines"); box.replaceChildren(); let n = 0;
+  for (const r of rows) r.media.forEach((m, take) => {
+    const name = r.name || "Câu số " + r.event; if (!name.toLowerCase().includes(word)) return; n++;
+    const on = v && v.media === m;
+    box.append(make("div", { className: "row" + (on ? " set" : "") },
+      make("button", { textContent: "Nghe", ariaLabel: "Nghe " + name, onclick: () => { player.src = "/audio/" + m; player.play().catch(fail); } }),
+      make("span", { className: "name" }, name + " ", make("small", { textContent: [r.media.length > 1 && "bản " + (take + 1), r.skin && "giọng trang phục"].filter(Boolean).join(", ") })),
+      make("button", { className: "pick", textContent: on ? "Đang dùng" : "Chọn", onclick: () => pick(r, m) })));
+  });
+  $("say").textContent = n ? "" : rows.length ? "Không có câu nào khớp." : "Không tìm thấy giọng của tướng này trong các file âm thanh đã chép từ điện thoại.";
+}
+async function pick(r, m) {
+  try { data.voices = await get("/choose", { at: now.at, hero: now.killer, event: r && r.event, media: m, late: +$("late").value, gain: +$("gain").value }); listKills(); show(); } catch (e) { fail(e); }
+}
+$("find").oninput = show; $("none").onclick = () => pick(null, null);
+for (const id of ["late", "gain"]) $(id).onchange = () => { const v = chosen(now.at); if (v) pick({ event: v.event }, v.media); };
+Promise.all([get("/kills"), get("/heroes")]).then(([d, h]) => { data = d; heroes = h; $("film").textContent = "Phim: " + d.film + ". Lựa chọn được lưu ngay vào file phim."; listKills(); }).catch(fail);
+</script>
+</html>

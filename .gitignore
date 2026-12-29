@@ -21,3 +21,7 @@ frames/
 input/
 __pycache__/
 ref/
+demo/node_modules/
+demo/public/
+demo/dist/
+dist/

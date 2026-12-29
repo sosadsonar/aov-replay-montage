@@ -19,9 +19,9 @@ from aov.scene.unit_rigs import PrefabRig
 SPACING = 4.0
 
 
-def show_rig(store, hero, skin):
+def show_rig(store, hero, skin, battle=None):
     """The hero-screen model (the best there is on this install) as it stands there, or None."""
-    found = find_show(store, hero, skin)
+    found = find_show(store, hero, skin, battle)
     return found and PrefabRig(store, found[0], found[1], path_id=found[2], idle=False)
 
 
@@ -42,11 +42,11 @@ def main():
         scene, sheet, seen = Scene(), [], set()
         rigs = []
         for lod in (3, 2, 1):
-            rig = hm.HeroRig(store, hero, skin, paths.ZSTD_DICT, lod=lod)
+            rig = hm.load(store, hero, skin, paths.ZSTD_DICT, lod=lod)
             if rig.prefab not in seen:
                 seen.add(rig.prefab)
                 rigs.append((rig.prefab.rsplit("_", 1)[1], rig))
-        show = show_rig(store, hero, skin)
+        show = show_rig(store, hero, skin, rig.prefab)
         rigs += [("Show", show)] if show else []
         for k, (label, rig) in enumerate(rigs):
             title = f"{names[str(hero)]['name']} {label}"

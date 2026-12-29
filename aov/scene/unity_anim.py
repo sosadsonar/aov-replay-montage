@@ -91,7 +91,7 @@ def _streamed_curves(words, curve_count):
 def _eval_streamed(rows, times):
     starts = rows[:, 0]
     index = np.clip(np.searchsorted(starts, times, side="right") - 1, 0, len(rows) - 1)
-    dt = times - starts[index]
+    dt = np.maximum(times - starts[index], 0.0)          # before the first key the value holds; the cubic must not run backwards
     if len(rows) > 1:
         # The last key of a curve is a hold at its value.
         last = index == len(rows) - 1

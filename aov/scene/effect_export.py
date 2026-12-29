@@ -152,6 +152,25 @@ def place(row, data, anchors, times, ground):
     return np.tile(first, (count, 1, 1))
 
 
+def beam_ends(row, data, anchors, times):
+    """Where a beam starts and ends (MoveBeamDuration.GetSrcPosition, GetTargetPosition), as matrices, or None."""
+    ends = []
+    for who, offset, bone, shifted in (
+            ("self", "bindPosOffset", data.get("bindPointName"), True),
+            ("targetId", "bindDestOffet", data.get("bTargetUseBindPoint") and (data.get("bindEndPointName") or data.get("bindPointName")),
+             data.get("bOffsetTarget"))):
+        anchor = anchors(row["actors"].get(who))
+        if anchor is None:
+            return None
+        out = anchor.bone(bone, times) if bone else None
+        if out is None:                                  # no such bone: beside the root, turned with it
+            out = anchor.root(times)
+            if shifted:
+                out = out @ matrix(np.array(data.get(offset) or (0, 0, 0), float) / 1000)
+        ends.append(unscaled(out))
+    return ends
+
+
 def unscaled(rows):
     rows = rows.copy()
     size = np.linalg.norm(rows[:, :3, :3], axis=1, keepdims=True)
@@ -265,6 +284,8 @@ def animated_names(prefab):
     for script in prefab["scripts"]:
         if "m_fScrollSpeedX" in script:
             found.setdefault(script["node"], set()).add("_MainTex_ST")
+    for line in prefab["lines"]:                         # a beam repeats its picture by its length
+        found.setdefault(line["node"], set()).add("_MainTex_ST")
     return found
 
 
@@ -276,7 +297,8 @@ def export(folder, record, library, book, anchors, start, seconds, fps, camp, gr
     prefabs, numbers, instances, tracks, missing, unplaced = [], {}, [], [], {}, 0
     last = record["frames"][-1]
     for number, row in enumerate(log["rows"]):
-        if not row["kind"].startswith("TriggerParticle"):
+        beam = row["kind"] == "MoveBeamDuration"
+        if not beam and not row["kind"].startswith("TriggerParticle"):
             continue
         data = log["statics"][row["data"]]
         begin = row["frame"] * TICK - start
@@ -288,7 +310,7 @@ def export(folder, record, library, book, anchors, start, seconds, fps, camp, gr
         else:
             stop = ((row["end"] if row["end"] is not None else last) * TICK) - start
             vanish = stop + data.get("iDelayDisappearTime", 0) / 1000
-        if vanish < 0 or not visible(row, data, log["objects"], camp):
+        if vanish < 0 or not (beam or visible(row, data, log["objects"], camp)):
             continue
         name = data["resourceName"]
         wearer = log["objects"].get(row["actors"].get("targetId" if data.get("bUseTargetSkinEffect") else "self")) or {}
@@ -300,7 +322,8 @@ def export(folder, record, library, book, anchors, start, seconds, fps, camp, gr
         first = max(begin, -LEAD) if tick or begin > -LEAD else begin
         times = np.r_[np.arange(first, min(vanish, seconds) + 1 / fps, 1 / fps)] if begin > -LEAD else \
             np.arange(-LEAD, min(vanish, seconds) + 1 / fps, 1 / fps)
-        matrices = place(row, data, anchors, times, ground)
+        ends = beam_ends(row, data, anchors, times) if beam else None
+        matrices = ends and ends[0] if beam else place(row, data, anchors, times, ground)
         if matrices is None or not np.isfinite(matrices).all():
             unplaced += 1
             continue
@@ -322,6 +345,9 @@ def export(folder, record, library, book, anchors, start, seconds, fps, camp, gr
             "scaling": [1, 1, 1] if real else [float(v) for v in scaling],
             "track": len(tracks), "track_begin": float(times[0]), "actor": row["actors"].get("self")})
         tracks.append(matrices[:, :3].astype(np.float32))
+        if beam:
+            instances[-1]["beam"] = {"track": len(tracks), "repeat": None if data.get("bIgnoreLength") else float(data.get("textureScale") or 0)}
+            tracks.append(ends[1][:, :3].astype(np.float32))
     images = {}
     for row in materials.rows:
         for value in row["samplers"].values():
@@ -371,6 +397,7 @@ def compiled(prefab, materials):
     out = {k: prefab[k] for k in ("name", "nodes", "clips", "scripts")}
     out["meshes"] = [{**row, "materials": numbers(row)} for row in prefab["meshes"]]
     out["trails"] = [{**row, "materials": numbers(row)} for row in prefab["trails"]]
+    out["lines"] = [{**row, "materials": numbers(row)} for row in prefab["lines"]]
     drawn = lambda row, part: row.get(part) and {**row[part], "materials": numbers({"node": row["node"], "materials": row[part]["materials"]})}
     out["systems"] = [{**row, "renderer": drawn(row, "renderer"), "trail": drawn(row, "trail")} for row in prefab["systems"]]
     return out

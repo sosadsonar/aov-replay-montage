@@ -5,7 +5,13 @@ pyelftools==0.33
 UnityPy==1.25.4
 lz4==4.4.5
 pillow==13.0.0
+scipy==1.18.1
 texture2ddecoder==1.0.6
+cryptography==51.0.1
+certifi==2026.11.20
 # reading the game's machine code and tracking a video only
 capstone==5.0.9
 opencv-python-headless==5.1.0.95
+# the desktop app only (python -m aov.studio)
+pyside6-essentials==6.12.1
+pyside6-addons==6.12.1

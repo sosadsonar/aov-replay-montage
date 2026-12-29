@@ -1,0 +1,81 @@
+{
+ "_": "Ready-made cameras for film_script.py. HERO, FOE and FRIEND are filled in by the scene. at: part of the shot, 0..1. yaw with toward: 0 has that hero behind the one looked at, 90 sees both from the side, 180 looks from behind them. fov: horizontal degrees at 2.39:1. fstop: .2 blurs much, 1 little.",
+ "hero_low": {
+  "for": "introduce somebody: seen from below the shoulder, the world soft behind them",
+  "samples": 16,
+  "camera": [{"at": 0, "on": ["HERO"], "yaw": 25, "pitch": 7, "distance": 5.6, "fov": 48, "lift": 1.45, "fstop": 0.3},
+             {"at": 1, "on": ["HERO"], "yaw": -5, "pitch": 9, "distance": 5.0, "fov": 46, "lift": 1.5, "fstop": 0.3}],
+  "speed": [[0, 0.6]]},
+ "danger_behind": {
+  "for": "the focus wanders from the hero to somebody behind them: the audience knows before the hero does",
+  "samples": 16,
+  "camera": [{"at": 0, "on": ["HERO"], "toward": "FOE", "yaw": -24, "pitch": 7, "distance": 5.6, "fov": 48, "lift": 1.45, "fstop": 0.3, "focus": "HERO"},
+             {"at": 0.45, "on": ["HERO"], "toward": "FOE", "yaw": -22, "pitch": 7, "distance": 5.3, "fov": 46, "lift": 1.45, "fstop": 0.3, "focus": "HERO"},
+             {"at": 0.75, "on": ["HERO"], "toward": "FOE", "yaw": -20, "pitch": 7, "distance": 5.2, "fov": 44, "lift": 1.45, "fstop": 0.2, "focus": "FOE"},
+             {"at": 1, "on": ["HERO"], "toward": "FOE", "yaw": -18, "pitch": 7, "distance": 5.1, "fov": 43, "lift": 1.45, "fstop": 0.2, "focus": "FOE"}],
+  "speed": [[0, 0.5]]},
+ "hunter_eyes": {
+  "for": "first person, the pursuer: the view narrows onto the prey",
+  "camera": [{"at": 0, "eyes": "FOE", "on": ["HERO"], "fov": 86, "shake": 0.03},
+             {"at": 1, "eyes": "FOE", "on": ["HERO"], "fov": 44, "shake": 0.012}],
+  "speed": [[0, 1.0], [1, 0.5]]},
+ "prey_eyes": {
+  "for": "first person, the hunted: the view widens and tilts, panic",
+  "camera": [{"at": 0, "eyes": "HERO", "on": ["FOE"], "fov": 54, "shake": 0.015, "lift": 1.9},
+             {"at": 1, "eyes": "HERO", "on": ["FOE"], "fov": 92, "shake": 0.05, "roll": 9, "lift": 1.7}],
+  "speed": [[0, 0.7], [1, 0.25]]},
+ "game_view": {
+  "for": "where everybody is: the camera players know, a little closer",
+  "camera": [{"at": 0, "on": ["HERO", "FOE"], "yaw": 0, "pitch": 54, "distance": 27, "fov": 48},
+             {"at": 1, "on": ["HERO", "FOE"], "yaw": 0, "pitch": 50, "distance": 21, "fov": 48}],
+  "speed": [[0, 1.0]]},
+ "top_down": {
+  "for": "a kill as players know it, from above and slowly closer: everybody's place is clear, the two lie side by side in the wide picture",
+  "camera": [{"at": 0, "on": ["HERO", "FOE"], "toward": "FOE", "yaw": 84, "pitch": 68, "distance": 24, "fov": 46},
+             {"at": 1, "on": ["HERO", "FOE"], "toward": "FOE", "yaw": 92, "pitch": 62, "distance": 18, "fov": 46, "shake": 0.02}],
+  "speed": [[0, 1.0], [0.42, 0.45], [0.75, 0.45], [1, 0.9]]},
+ "top_dive": {
+  "for": "from high above down to the ground beside the one who falls: the map becomes a duel",
+  "camera": [{"at": 0, "on": ["HERO", "FOE"], "yaw": 0, "pitch": 74, "distance": 25, "fov": 48},
+             {"at": 0.35, "on": ["FOE", "HERO"], "yaw": 8, "pitch": 60, "distance": 19, "fov": 50},
+             {"at": 1, "on": ["FOE"], "yaw": 34, "pitch": 14, "distance": 7.6, "fov": 54, "lift": 1.6, "shake": 0.02}],
+  "speed": [[0, 1.0], [0.4, 0.35], [0.75, 0.35], [1, 0.8]]},
+ "top_rise": {
+  "for": "the last picture: from beside the hero straight up until the whole land lies below",
+  "camera": [{"at": 0, "on": ["HERO"], "yaw": 0, "pitch": 26, "distance": 9, "fov": 50, "lift": 1.3},
+             {"at": 0.45, "on": ["HERO"], "yaw": 14, "pitch": 62, "distance": 22, "fov": 52, "lift": 1.0},
+             {"at": 1, "on": ["HERO"], "yaw": 32, "pitch": 88, "distance": 62, "fov": 54, "lift": 0.0}],
+  "speed": [[0, 0.8]]},
+ "last_breath": {
+  "for": "time almost stops at the lowest point, colour leaves the picture",
+  "samples": 16, "colour": [0.8, 0.12],
+  "camera": [{"at": 0, "on": ["HERO"], "toward": "FOE", "yaw": 150, "pitch": 8, "distance": 4.6, "fov": 46, "lift": 1.6, "fstop": 0.25},
+             {"at": 1, "on": ["HERO"], "toward": "FOE", "yaw": 134, "pitch": 6, "distance": 3.6, "fov": 40, "lift": 1.75, "fstop": 0.2}],
+  "speed": [[0, 0.3], [0.4, 0.08]]},
+ "strike": {
+  "for": "a kill from the side: fast in, slow at the hit, fast out",
+  "camera": [{"at": 0, "on": ["FOE"], "toward": "HERO", "yaw": -38, "pitch": 11, "distance": 9.0, "fov": 52, "lift": 1.7},
+             {"at": 1, "on": ["FOE"], "toward": "HERO", "yaw": -14, "pitch": 9, "distance": 7.4, "fov": 52, "lift": 1.7, "shake": 0.03}],
+  "speed": [[0, 1.0], [0.42, 0.28], [0.75, 0.28], [1, 0.9]]},
+ "over_shoulder": {
+  "for": "behind the hero, the opponent in front of them: strength, control",
+  "camera": [{"at": 0, "on": ["HERO"], "toward": "FOE", "yaw": -22, "pitch": 12, "distance": 7.6, "fov": 54, "lift": 1.6},
+             {"at": 1, "on": ["HERO"], "toward": "FOE", "yaw": 14, "pitch": 9, "distance": 6.6, "fov": 54, "lift": 1.7, "shake": 0.02}],
+  "speed": [[0, 1.0], [0.45, 0.3], [0.75, 0.3], [1, 0.9]]},
+ "closing_eyes": {
+  "for": "first person of somebody who dies: they see who did it, the lids fall",
+  "camera": [{"at": 0, "eyes": "FOE", "on": ["HERO"], "fov": 72, "shake": 0.02, "dying": true},
+             {"at": 0.45, "eyes": "FOE", "on": ["HERO"], "fov": 60, "shake": 0.04, "dying": true},
+             {"at": 1, "eyes": "FOE", "on": ["HERO"], "fov": 48, "roll": 20, "shake": 0.006, "dying": true}],
+  "speed": [[0, 0.7], [0.4, 0.4]]},
+ "rise_away": {
+  "for": "leave the match: from close to high above, everything becomes small",
+  "camera": [{"at": 0, "on": ["HERO"], "yaw": 180, "pitch": 7, "distance": 6, "fov": 48, "lift": 1.45},
+             {"at": 1, "on": ["HERO"], "yaw": 235, "pitch": 46, "distance": 24, "fov": 52, "lift": 1.0}],
+  "speed": [[0, 0.8]]},
+ "stage": {
+  "for": "outside the match: the hero alone in a painting (needs \"painting\" with \"stand\")",
+  "alone": true, "samples": 16,
+  "camera": [{"at": 0, "on": ["HERO"], "yaw": 60, "pitch": 4, "distance": 9, "fov": 44, "lift": 1.3}],
+  "speed": [[0, 0.1]]}
+}

@@ -37,6 +37,14 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((row["start"], row["end"], row["focus"], len(row["moments"])), (25, 38, 1, 2))
         self.assertEqual([(r["start"], r["end"]) for r in chosen("--deaths", "--merge")], [(13, 39), (83, 93)])
 
+    def test_streaks_count_as_the_game_does(self):
+        run = lambda *times: [len(r[0]) for r in E.streaks([(t, 1, 2) for t in times], 1)]
+        self.assertEqual(run(0, 9.9, 19.8), [3])
+        self.assertEqual(run(0, 10), [1, 1])                       # exactly ten seconds is too late
+        self.assertEqual(run(0, 5, 10, 15, 34.9), [5])             # the fifth may take twenty
+        self.assertEqual(run(0, 5, 10, 15, 35), [4, 1])
+        self.assertEqual(run(0, 5, 10, 22), [3, 1])                # the fourth may not
+
     def test_full(self):
         self.assertEqual([(r["start"], r["end"]) for r in chosen("--full", "--part", "40")], [(0, 40), (40, 80), (80, 100)])
         self.assertEqual(len(chosen("--full", "--one-file")), 1)

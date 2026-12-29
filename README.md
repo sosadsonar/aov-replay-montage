@@ -42,7 +42,8 @@ The same three seconds each time. Only the camera is different.
 
 ## Try it
 
-You need a Linux PC and a rooted Android phone with the Vietnamese build of the game.
+There is an app with a window, and the same work as commands. Both need a PC and a rooted Android phone with the Vietnamese build of the game.
+Packages of the app for Linux, Windows and macOS: [how to install them](docs/USER_GUIDE.md#the-app-ready-to-run). The commands, on Linux:
 [Set it up once](docs/USER_GUIDE.md#set-up-once), then:
 
 ```sh
@@ -102,6 +103,7 @@ flowchart LR
 
 - [h3x4n1um/AoV-Zstd](https://github.com/h3x4n1um/AoV-Zstd) (GPL-3.0): the Zstandard dictionary `zstd_dict.bin` that unpacks the game's resources. It is not included here; you download it from there.
 - [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg): the codebooks `packed_codebooks_aoTuV_603.bin` for Wwise audio.
+- [Gogh](https://github.com/Gogh-Co/Gogh) (MIT, Apache 2.0): the colour palettes of the app.
 - Unicorn, UnityPy, Blender and FFmpeg.
 
 The game, its models and its sounds belong to the publishers of Arena of Valor. This repository contains no game files apart from the preview pictures. It is a non-commercial fan project with no ties to Garena or Tencent, for watching and filming matches you have already played. It does not change the game and must not be used in live matches.

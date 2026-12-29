@@ -8,14 +8,21 @@ own ResDReader.GetMixedKey works it out here, inside the VM, so no key is writte
 Every table and skill file below about 1 KB is stored this way.
 """
 import struct
-import subprocess
 import zipfile
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from aov import paths
 from aov.native.battle import Engine
 
 BATTLE_DATA = paths.INPUT / "battle-data"            # Resources/<build>/{Ages,Databin,AssetRefs,Config,...} from the phone
 MAGIC = b"\x22\x4a\x67\x00"
+
+
+def plain(key, iv, data):
+    """AES-CBC undone; the padding stays on."""
+    work = Cipher(algorithms.AES(bytes(key)), modes.CBC(bytes(iv))).decryptor()
+    return work.update(bytes(data)) + work.finalize()
 
 
 class Decoder:
@@ -33,10 +40,7 @@ class Decoder:
         stem = name.split("/")[-1].rsplit(".", 1)[0]
         key = self.array(self.g.run("ResDReader::GetMixedKey", self.g.il2cpp("string_new", stem.encode())))
         size, = struct.unpack_from("<I", data, 4)
-        # the key is on openssl's command line for a moment: visible to other users of this PC, and it is the game's
-        out = subprocess.run(["openssl", "enc", "-d", f"-aes-{8 * len(key)}-cbc", "-nopad", "-K", key.hex(),
-                              "-iv", self.iv.hex()], input=data[8:], capture_output=True, check=True).stdout
-        return out[:size]
+        return plain(key, self.iv, data[8:])[:size]
 
 
 def main():

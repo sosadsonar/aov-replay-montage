@@ -25,6 +25,7 @@ FRAME_COMMANDS = {
     78: ("invoke_stop_move", ">b", ("reserved",)),
 }
 FRAME_COMMAND_NAMES = {44: "charge_skill", 46: "ping_info", 86: "trusteeship_delay"}
+PLAYER_STATES = {1: "disconnected", 2: "reconnected", 3: "left"}
 FAST_COMMAND_IDS = {2: 2, 3: 3, 4: 10}
 SKILL_COMMANDS = {
     1: ("targeted_skill", ">ibiB",
@@ -41,6 +42,9 @@ def interpret(tag, subtype, payload):
         name, fmt, fields = SKILL_COMMANDS[subtype]
         if len(payload) == struct.calcsize(fmt):
             return {"name": name, "fields": dict(zip(fields, struct.unpack(fmt, payload)))}
+    if tag == 3 and len(payload) == 5:
+        number, state = struct.unpack(">IB", payload)
+        return {"name": "player_state", "fields": {"object_id": number, "state": PLAYER_STATES.get(state, state)}}
     if tag != 1 or not payload:
         return None
 
@@ -81,10 +85,16 @@ def commands(data, start, end, count, *, typed=False):
         elif tag == 2 and subtype in TYPE2_SIZE:
             payload_start = offset + 6
             next_offset = offset + TYPE2_SIZE[subtype]
-        elif tag == 5 and data[offset:offset + 2] == b"\x05\x01":
+        elif tag == 3 and offset + 6 <= end:             # a player lost the connection, came back or left
+            actor_id, subtype = None, None
+            payload_start, next_offset = offset + 1, offset + 6
+        elif tag == 5:                                   # kind, player: the computer plays for them, or no longer does
             actor_id, subtype = None, None
             payload_start = offset + 1
             next_offset = offset + 6
+        elif tag == 9 and offset + 10 <= end:            # kind and two object numbers; what for is not known
+            actor_id, subtype = None, None
+            payload_start, next_offset = offset + 1, offset + 10
         else:
             raise ValueError(f"unsupported command {tag}/{subtype} at byte {offset}")
         if next_offset > end:

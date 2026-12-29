@@ -53,6 +53,8 @@ FIELDS = {
     "control": LOGIC + "LActorRoot.ActorControl",
     "skills": LOGIC + "LActorRoot.SkillControl",
     "value": LOGIC + "LActorRoot.ValueComponent",
+    "marker": LOGIC + "LActorRoot.HorizonMarker",
+    "in_grass": LOGIC + "HorizonMarker._jungleStatus",
     "owner_actor": LOGIC + "LObjWrapper.actor",
     "behaviour": LOGIC + "LObjWrapper.myBehavior",
     "bullet_owner": LOGIC + "BulletWrapper.m_bulletOwner+obj",

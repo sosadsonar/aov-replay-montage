@@ -25,6 +25,7 @@ QUAD_FACES = np.array([[0, 1, 2], [0, 2, 3]])
 BUILT_IN = {"quad": (np.c_[QUAD, np.zeros(4)], QUAD_UV, QUAD_FACES)}
 CHANNEL = {"r": "x", "g": "y", "b": "z", "a": "w"}
 TRAIL_POINTS = 24
+BEAM_POINTS = 17                          # enough for its width to follow the perspective
 CURVE = 65                                # points of a width or colour along a trail
 
 
@@ -354,7 +355,7 @@ class Prefab:
     def __init__(self, player, row):
         self.nodes, self.clips, self.scripts = row["nodes"], row["clips"], row["scripts"]
         self.systems = [System(player, s) for s in row["systems"]]
-        self.meshes, self.trails = row["meshes"], row["trails"]
+        self.meshes, self.trails, self.lines = row["meshes"], row["trails"], row.get("lines", ())
         self.parents = [n["parent"] for n in self.nodes]
         self.tracks, self.floats = {}, []
         for clip in self.clips:
@@ -378,6 +379,7 @@ class Instance:
         self.scaling, self.speed = row["scaling"], row["speed"] or 1.0
         self.track = player.arrays_file[f"t{row['track']}"].astype(float)
         self.track_begin = row["track_begin"]
+        self.far_end = player.arrays_file[f"t{row['beam']['track']}"].astype(float) if row.get("beam") else None
         self.ready = {}
         self.sources = {s.node: s for s in self.prefab.systems}
         self.driven = {c["node"] for s in self.prefab.systems for c in s.children}
@@ -386,8 +388,8 @@ class Instance:
         return np.random.default_rng([self.player.seed, self.row["event"], salt])
 
     # --- where the nodes are; ages are seconds since the effect began
-    def root(self, ages):
-        rows, rate = self.track, self.player.fps
+    def root(self, ages, track=None):
+        rows, rate = self.track if track is None else track, self.player.fps
         k = np.clip((np.asarray(ages) + self.begin - self.track_begin) * rate, 0, len(rows) - 1)
         low = np.floor(k).astype(int)
         high = np.minimum(low + 1, len(rows) - 1)
@@ -691,6 +693,10 @@ class EffectPlayer:
         for row in prefab.trails:
             if instance.active(row["node"], now)[0]:
                 self.add_trail(batches, instance, row, age, camera)
+        if instance.far_end is not None:
+            for row in prefab.lines:
+                if instance.active(row["node"], now)[0]:
+                    self.add_beam(batches, instance, row, age, camera)
         for system in prefab.systems:
             if system.renderer or system.trail:
                 particles = instance.particles(system)
@@ -739,6 +745,19 @@ class EffectPlayer:
         path = instance.node_matrices(row["node"], ages)[:, :3, 3]
         self.ribbon(batches, instance, row["node"], row["materials"][0], row["order"], path, self.arrays[row["width"]],
                     self.arrays[row["color"]], row["texture_mode"], camera, instance.animated(row["node"], age))
+
+    def add_beam(self, batches, instance, row, age, camera):
+        """A line from one actor to another: a rope, a chain, lightning."""
+        near, far = instance.root([age])[0, :3, 3], instance.root([age], instance.far_end)[0, :3, 3]
+        length, repeat = float(np.linalg.norm(far - near)), instance.row["beam"]["repeat"]
+        if length < 1e-3 or not row["materials"]:
+            return
+        uniforms = instance.animated(row["node"], age)
+        if repeat is not None:
+            uniforms = {**uniforms, "_MainTex_ST.x": repeat * length, "_MainTex_ST.y": 1.0}
+        path = near + np.linspace(0, 1, BEAM_POINTS)[:, None] * (far - near)
+        self.ribbon(batches, instance, row["node"], row["materials"][0], row["order"], path, self.arrays[row["width"]],
+                    self.arrays[row["color"]], row["texture_mode"], camera, uniforms)
 
     def ribbon(self, batches, instance, node, numbers, order, path, width, color, mode, camera, uniforms, tint=1.0):
         steps = np.linalg.norm(np.diff(path, axis=0), axis=1)

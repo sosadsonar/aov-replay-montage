@@ -1,0 +1,21 @@
+{
+ "unseen": {
+  "slide": [
+   "over"
+  ],
+  "speed_ramp": [
+   "in",
+   "out"
+  ]
+ },
+ "eases": {
+  "linear": "Linear",
+  "in": "Ease in",
+  "out": "Ease out",
+  "in_out": "Ease in-out",
+  "overshoot": "Overshoot",
+  "bounce": "Bounce",
+  "elastic": "Elastic",
+  "custom": "Custom"
+ }
+}

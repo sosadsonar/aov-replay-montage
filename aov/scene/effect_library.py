@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 
 import numpy as np
 
-from aov.scene.hero_model import ObjectIndex, decode_texture, read_mesh
+from aov.scene.hero_model import ObjectIndex, bone_weights, decode_texture, read_mesh
 from aov.scene.unity_anim import decode_muscle_clip, decode_self_clip
 from aov.scene.unity_montage_models import path_hash
 
@@ -212,7 +212,7 @@ class EffectLibrary:
                 rows = np.asarray(handler.m_BoneIndices, int).reshape(count, -1)[:, :4]
                 indices[:, :rows.shape[1]] = rows
                 if handler.m_BoneWeights is not None:
-                    values = np.asarray(handler.m_BoneWeights, float).reshape(count, -1)[:, :4]
+                    values = bone_weights(handler).reshape(count, -1)[:, :4]
                     weights[:, :values.shape[1]] = values
                 else:
                     weights[:, 0] = 1
@@ -237,7 +237,7 @@ class EffectLibrary:
         if root is None:
             return None
         out = {"name": root[0].read_typetree()["m_Name"], "bundle": rel, "nodes": [], "clips": [], "systems": [],
-               "meshes": [], "trails": [], "scripts": []}
+               "meshes": [], "trails": [], "lines": [], "scripts": []}
         places, waiting = {}, []
 
         def walk(object_id, parent, path):
@@ -252,7 +252,12 @@ class EffectLibrary:
                         if kind == "MonoBehaviour":
                             parts.append((kind, self._script(entry)))
                         else:
-                            parts.append((kind, entry.read_typetree()))
+                            try:
+                                parts.append((kind, entry.read_typetree()))
+                            except ValueError as problem:        # one part that cannot be read does not cost the whole fight
+                                if kind in ("Transform", "RectTransform"):
+                                    raise
+                                print(f"{path or tree['m_Name']}: {kind} cannot be read, {problem}")
                         if kind in ("Transform", "RectTransform"):
                             transform = parts.pop()[1]
                             places[pointer["m_PathID"]] = node
@@ -306,11 +311,12 @@ class EffectLibrary:
                     if kind == "SkinnedMeshRenderer" and tree["m_Bones"]:
                         row["bones"] = [places.get(b["m_PathID"], node) for b in tree["m_Bones"]]
                     out["meshes"].append(row)
-            elif kind == "TrailRenderer":
+            elif kind in ("TrailRenderer", "LineRenderer"):
                 shape = tree["m_Parameters"]
-                out["trails"].append({
-                    "node": node, "time": tree["m_Time"], "order": tree.get("m_SortingOrder", 0),
-                    "materials": [self.material(m, index) for m in tree["m_Materials"]], "step": tree["m_MinVertexDistance"],
+                own = {"time": tree["m_Time"], "step": tree["m_MinVertexDistance"]} if kind == "TrailRenderer" else {}
+                out["trails" if own else "lines"].append({
+                    "node": node, "order": tree.get("m_SortingOrder", 0), **own,
+                    "materials": [self.material(m, index) for m in tree["m_Materials"]],
                     "width": self.array(shape["widthMultiplier"] * sample_curve(shape["widthCurve"]["m_Curve"])),
                     "color": self.array(sample_gradient(shape["colorGradient"])),
                     "alignment": shape["alignment"], "texture_mode": shape["textureMode"]})
@@ -404,7 +410,7 @@ class EffectLibrary:
 
 
 COMPONENTS = ("Transform", "RectTransform", "ParticleSystem", "ParticleSystemRenderer", "MeshFilter", "MeshRenderer",
-              "SkinnedMeshRenderer", "TrailRenderer", "Animation", "Animator", "MonoBehaviour")
+              "SkinnedMeshRenderer", "TrailRenderer", "LineRenderer", "Animation", "Animator", "MonoBehaviour")
 BUILTIN_MESHES = {10202: "cube", 10207: "sphere", 10209: "plane", 10210: "quad"}
 
 

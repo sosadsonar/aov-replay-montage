@@ -1,0 +1,35 @@
+# The tests, on Linux only. A change of the docs alone starts nothing.
+name: test
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    if: github.repository == 'sosadsonar/aov-replay-montage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: sosadsonar/skill-builder, ref: 40a90f1f3899ccde995d05dabf5cf71315f71941, path: skill-builder, persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 libdbus-1-3 libfontconfig1 libpulse0 fonts-dejavu-core
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/bin/python -r requirements.txt
+      - run: .venv/bin/python -m aov.core.words
+      - run: .venv/bin/python -m unittest discover -s tests
+        env:
+          AOV_SKILL: ${{ github.workspace }}/skill-builder
+          LIBGL_ALWAYS_SOFTWARE: "1"

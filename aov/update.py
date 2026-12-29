@@ -1,14 +1,19 @@
 """Prepare everything a new build of the game needs, from the phone, in one command.
 
-    python -m aov.update                look at the phone; when the build changed, make a new lab for it and fill it
+    python -m aov.update                look at the phone and copy what changed over what is here
+    python -m aov.update --matches      only the recorded matches: seconds, and no root
+    python -m aov.update --keep-old     a new build gets a lab of its own and the old one stays
+    python -m aov.update --all          also all models and the sound (about 7 GB), so that no scene needs the phone afterwards
     python -m aov.update --sound        also copy the sound files (1.7 GB; needed for the sound of a clip)
     python -m aov.update --no-phone     only redo what is derived from the files already here
     python -m aov.update --play 60      seconds of the newest fitting match to run as a check (default 60, 0 = none)
     python -m aov.update --lab FOLDER   use this lab instead of choosing one
 
-The phone (USB debugging, root) is only read. Matches play correctly only with the build they were recorded on, so each build
-keeps its own lab: the first is ~/aov-lab, a later one ~/aov-lab-<version>; use it with AOV_LAB=<folder>.
-A second run copies only what changed. The step that fails names what this build has not got: that is what needs a person.
+The phone (USB debugging) is only read. Root is asked for only where adb alone may not read: parts of Resources/, and the library of a new build.
+Everything stays in the lab (~/aov-lab, outside of the repository), and a second run copies only what changed. Matches play only
+with the build they were recorded on: after an update the old ones that were never played here cannot be played any more, those
+already played keep their record. --keep-old puts a new build into ~/aov-lab-<version> instead; use it with AOV_LAB=<folder>.
+The step that fails names what this build has not got: that is what needs a person.
 """
 import argparse
 import hashlib
@@ -22,6 +27,8 @@ import time
 
 from aov import paths
 from aov.core import device
+from aov.replay import matches
+from aov.tables import pictures
 
 PACKAGE = "com.garena.game.kgvn"
 LIBRARY = f"/data/data/{PACKAGE}/files/Resources/{{code}}/arm64-v8a/libil2cpp.so"
@@ -31,17 +38,33 @@ SKIPPED = re.compile(r"assetbundle|languages_ab|Sound|Sound_DLC|ISPDiff|puffer_.
 DERIVED = ("libil2cpp.image.bin", "libil2cpp.places.json", "global-metadata.restored.dat", "il2cpp-names.tsv")
 
 
+def held_sums(code, resources):
+    """MD5 of the library and metadata in this lab, if they came from this very build; both files are closed to adb, so nothing is asked of the phone."""
+    state, files = paths.LAB / "build.json", (paths.NATIVE / "libil2cpp.so", paths.NATIVE / "global-metadata.dat")
+    kept = json.loads(state.read_text()) if state.exists() else {}
+    sums = [md5(f) for f in files]
+    return sums if (kept.get("code"), kept.get("resources"), kept.get("md5")) == (code, resources, sums) else None
+
+
 def on_phone():
-    """What the phone has: version name and code, resource version, folders, MD5 of the library and its metadata."""
-    text = device.root(f"dumpsys package {PACKAGE}").decode(errors="replace")
+    """What the phone has: version name and code, resource version, folders, MD5 of the library and its metadata.
+
+    Root only for a build that is not here yet."""
+    text = device.shell(f"dumpsys package {PACKAGE}").decode(errors="replace")
     name, code = re.search(r"versionName=(\S+)", text)[1], re.search(r"versionCode=(\d+)", text)[1]
     folders = {}
     for kind in ("Resources", "Extra"):
         # the folder used last: a new build may leave the old one behind
-        folders[kind] = device.root(f"ls -td {paths.GAME_FILES}/{kind}/*/ | head -1").decode().strip().rstrip("/").split("/")[-1]
+        folders[kind] = device.shell(f"ls -td {paths.GAME_FILES}/{kind}/*/ | head -1").decode().strip().rstrip("/").split("/")[-1]
     library = LIBRARY.format(code=code)
-    sums = [line.split()[0] for line in device.root(f"md5sum {library} {METADATA}").decode().splitlines()]
-    version = device.root(f"cat {paths.GAME_FILES}/Resources/{folders['Resources']}/version.txt").decode().split("|")[0].strip()
+    version = device.shell(f"cat {paths.GAME_FILES}/Resources/{folders['Resources']}/version.txt").decode().split("|")[0].strip()
+    sums = held_sums(code, version) or None
+    if not sums:
+        try:
+            sums = [row.split()[0] for row in device.root(f"md5sum {library} {METADATA}").decode().splitlines()]
+        except OSError as exc:
+            raise SystemExit(f"This build of the game is new here. Its library lies where only root can read, and that failed: {exc}\n"
+                             "Nothing here was changed. Matches can be copied without root: python -m aov.update --matches") from exc
     return dict(name=name, code=code, resources=version, folders=folders, library=library, md5=sums)
 
 
@@ -49,10 +72,10 @@ def md5(path):
     return hashlib.md5(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
-def choose_lab(phone):
-    """This lab if it is empty or holds the same library, else one of its own for the build."""
+def choose_lab(phone, keep_old=False):
+    """This lab; with keep_old a build other than the one it holds gets a lab of its own."""
     here = md5(paths.NATIVE / "libil2cpp.so")
-    if here in (None, phone["md5"][0]):
+    if not keep_old or here in (None, phone["md5"][0]):
         return paths.LAB
     base = re.sub(r"-\d+(\.\d+)+$", "", paths.LAB.name)
     return paths.LAB.with_name(f"{base}-{phone['name']}")
@@ -67,25 +90,46 @@ def prepare(lab):
             (lab / name).symlink_to((paths.LAB / name).resolve())
 
 
-def fetch(phone, sound):
+def copy_matches():
+    """The matches of the phone that are not here, wherever they lie here; returns the files copied."""
+    held = {p.stem for p in paths.INPUT.rglob("*.abch") if p.with_suffix(".abc").exists()}
+    names = [name for match, file in matches.phone_files().items() if match not in held for name in (file[:-1], file)]
+    return device.sync(paths.GAME_FILES, paths.INPUT, names) if names else []
+
+
+def follow(folders):
+    """The game names its folders by version: what is here takes the new name, so that new files go over the old ones."""
+    for store in (paths.INPUT / "battle-data", paths.BUNDLES, paths.SOUND / "phone"):
+        for kind, name in folders.items():
+            held = sorted((p for p in (store / kind).glob("*") if p.is_dir()), key=lambda p: p.stat().st_mtime)
+            if held and not (store / kind / name).exists():
+                held[-1].rename(store / kind / name)
+
+
+def fetch(phone, sound, everything=False):
     """Copy what is new; returns (library changed, data changed)."""
     library, metadata = paths.NATIVE / "libil2cpp.so", paths.NATIVE / "global-metadata.dat"
     new = [md5(library), md5(metadata)] != phone["md5"]
     if new:
         for source, target, digest in zip((phone["library"], METADATA), (library, metadata), phone["md5"]):
-            target.unlink(missing_ok=True)
+            if md5(target) == digest:
+                continue
             device.pull(source, target)
             if md5(target) != digest:
                 raise OSError(f"{target.name} differs from the phone")
     resources, extra = f"Resources/{phone['folders']['Resources']}", f"Extra/{phone['folders']['Extra']}"
+    follow(phone["folders"])
     names = [f"{folder}/{n}" for folder in (resources, extra)
-             for n in device.root(f"ls {paths.GAME_FILES}/{folder}").decode().split() if not SKIPPED.fullmatch(n)]
+             for n in device.shell(f"ls {paths.GAME_FILES}/{folder}").decode().split() if not SKIPPED.fullmatch(n)]
     changed = device.sync(paths.GAME_FILES, paths.INPUT / "battle-data", names)
     models = device.sync(paths.GAME_FILES, paths.BUNDLES, [resources, extra], held_only=True) if paths.BUNDLES.is_dir() else []
-    matches = device.sync(paths.GAME_FILES, paths.INPUT, ["RecentRecords"])
-    print(f"library {'copied' if new else 'unchanged'}, battle data {len(changed)} files, models refreshed {len(models)}, "
-          f"replay files {len(matches)}")
-    if sound:
+    if everything:
+        models += device.sync(paths.GAME_FILES, paths.BUNDLES, [f"{resources}/assetbundle", f"{extra}/assetbundle"])
+    replays = copy_matches()
+    pictures.fetch()
+    print(f"library {'copied' if new else 'unchanged'}, battle data {len(changed)} files, models {len(models)}, "
+          f"replay files {len(replays)}")
+    if sound or everything:
         found = device.sync(paths.GAME_FILES, paths.SOUND / "phone", [f"{resources}/Sound", f"{extra}/Sound_DLC"])
         print("sound", len(found), "files")
     return new, bool(changed or models)
@@ -206,15 +250,23 @@ def step(title, work, *args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sound", action="store_true")
+    parser.add_argument("--all", action="store_true")
     parser.add_argument("--no-phone", action="store_true")
+    parser.add_argument("--matches", action="store_true")
+    parser.add_argument("--keep-old", action="store_true")
     parser.add_argument("--play", type=float, default=60, metavar="SECONDS")
     parser.add_argument("--lab", type=Path)
     parser.add_argument("--stage", choices=("fetch", "build"), help=argparse.SUPPRESS)      # each in its own process, see below
     args = parser.parse_args()
+    if args.matches:
+        found = copy_matches()
+        pictures.refresh()
+        print(f"{sum(f.endswith('.abc') for f in found)} new matches in {paths.INPUT}")
+        return
     state = paths.LAB / "build.json"
     if args.stage == "fetch":
         phone = json.loads(state.read_text())
-        new, data = step("copy from the phone", fetch, phone, args.sound)
+        new, data = step("copy from the phone", fetch, phone, args.sound, args.all)
         state.write_text(json.dumps(dict(phone, new=new or phone.get("new", False), data=data or phone.get("data", False)), indent=1))
         return
     if args.stage == "build":
@@ -222,6 +274,8 @@ def main():
         step("library", native, build.get("new", False))
         step("tables", tables, build.get("data", False))
         step("names of heroes and skins", names_of_heroes)
+        if pictures.FOLDER.is_dir():
+            step("pictures of heroes", pictures.write)
         step("map", compare_map)
         step("fields and methods", check_names)
         if state.exists():                                         # only now is the old derived data really replaced
@@ -232,15 +286,18 @@ def main():
     lab, stages = args.lab or paths.LAB, ["build"]
     if not args.no_phone:
         phone = on_phone()
-        lab = args.lab or choose_lab(phone)
+        lab = args.lab or choose_lab(phone, args.keep_old)
         prepare(lab)
+        if lab == paths.LAB and md5(paths.NATIVE / "libil2cpp.so") not in (None, phone["md5"][0]):
+            unplayed = [p.stem for p in paths.INPUT.rglob("*.abc") if not (paths.OUT / "native-battle" / f"{p.stem}.pkl.gz").exists()]
+            print(f"a new build: it goes over the old one. {len(unplayed)} matches here were never played and now cannot be (--keep-old avoids that)")
         print(f"phone: game {phone['name']} ({phone['code']}), resources {phone['resources']} -> {lab}")
         here = lab / "build.json"
         kept = json.loads(here.read_text()) if here.exists() else {}
         here.write_text(json.dumps(dict(phone, new=kept.get("new", False), data=kept.get("data", False)), indent=1))
         stages.insert(0, "fetch")
     # the folders of paths.py are read at import, so each stage starts after the files of the one before are there
-    options = ["--play", str(args.play)] + ["--sound"] * args.sound
+    options = ["--play", str(args.play)] + ["--sound"] * args.sound + ["--all"] * args.all
     for stage in stages:
         run = subprocess.run([sys.executable, "-u", "-m", "aov.update", "--stage", stage, *options], cwd=paths.REPO,
                              env=dict(os.environ, AOV_LAB=str(lab)))

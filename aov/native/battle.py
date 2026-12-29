@@ -16,6 +16,7 @@ import collections
 import functools
 import gzip
 import os
+from pathlib import Path
 import pickle
 import re
 import struct
@@ -36,6 +37,7 @@ from aov.native.vm import HEAP, IMAGE, TRAP, Game, Libc, M
 OUT = paths.OUT / "native-battle"
 MAPS = 0x5800000000
 LOG_LEVELS = ("error", "fatal", "warning", "info", "verbose", "debug")
+SIGHT = 3                                              # frames between two looks at who sees whom, .2 s
 VERSION = 4                                            # of the record play() writes
 HERO_COLUMNS = "x z facing_x facing_z hp level gold behaviour skill y".split()
 
@@ -354,7 +356,7 @@ class Battle:
     """One recorded match inside an Engine, ready at frame 0 after load()."""
 
     def __init__(self, match, snapshot=None, quiet=False):
-        self.match = match
+        self.match, self.out = match, OUT
         self.g = Engine(snapshot, quiet)
         if snapshot:
             self.bind()
@@ -514,12 +516,21 @@ class Battle:
     def max_hp(self):
         return [self.g.run("ValuePropertyComponent::get_actorHpTotal", v) & 0xffffffff for v in self.values]
 
+    def sight_now(self):
+        """Per hero: 1 the other side sees it (the game's own answer), + 2 it stands in the grass."""
+        g, at, rows, sides = self.g, self.g.at, [], sorted(set(self.camps))
+        for actor, camp in zip(self.heroes, self.camps):
+            marker, other = g.u64(actor + at.marker), next((c for c in sides if c != camp), camp)
+            seen = g.run("HorizonMarker::IsVisibleFor", marker, other, 0, 10) & 1
+            rows.append(seen | 2 * (g.rd(marker + at.in_grass, 1) != b"\0"))
+        return rows
+
     def play(self, seconds=None):
         """Runs to the end (or for seconds of game time) and returns the record; also saved every minute.
         track.py reads it."""
         record = dict(version=VERSION, match=self.match, ids=self.ids, camps=self.camps, players=self.players,
                       objects=self.objects, columns=HERO_COLUMNS, frames=[], heroes=[], max_hp={}, units={}, bullets={},
-                      casts=self.casts, deaths=self.deaths, complete=False)
+                      casts=self.casts, deaths=self.deaths, sight={}, complete=False)
         start, last, idle = time.time(), 0, 0
         while idle < 50 and (seconds is None or last * 0.066 < seconds):
             self.update()
@@ -533,6 +544,8 @@ class Battle:
             self.units_now(frame, record["units"])
             self.bullets_now(frame, record["bullets"])
             self.events.follow(frame)
+            if frame % SIGHT == 0:
+                record["sight"][frame] = self.sight_now()
             if frame % 15 == 1:
                 record["max_hp"][frame] = self.max_hp()
             if frame % 900 == 0:
@@ -549,8 +562,8 @@ class Battle:
                    units={k: dict(u, rows=pack(u["rows"])) for k, u in record["units"].items()},
                    bullets={k: dict(b, rows=pack(b["rows"])) for k, b in record["bullets"].items() if b["rows"]},
                    missing=dict(self.g.resources.missing), reports=self.g.reports, events=self.events.record())
-        OUT.mkdir(parents=True, exist_ok=True)
-        target = OUT / f"{self.match}.pkl.gz"
+        self.out.mkdir(parents=True, exist_ok=True)
+        target = self.out / f"{self.match}.pkl.gz"
         part = target.with_suffix(f".{os.getpid()}.part")
         with gzip.open(part, "wb", compresslevel=1) as f:
             pickle.dump(out, f, 5)
@@ -563,6 +576,7 @@ def main():
     parser.add_argument("--seconds", type=float, help="stop after this much game time")
     parser.add_argument("--quiet", action="store_true", help="do not print the game's own error log")
     parser.add_argument("--snapshot", action="store_true", help="keep the loaded match (700 MB) and start from it next time")
+    parser.add_argument("--out", help="another folder for the record, to compare it with the one there is")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     saved = OUT / f"{args.match}.vm"
@@ -574,6 +588,7 @@ def main():
         if args.snapshot:
             OUT.mkdir(parents=True, exist_ok=True)
             battle.g.snapshot(saved)
+    battle.out = Path(args.out) if args.out else OUT
     print("missing files:", len(battle.g.resources.missing), "| heroes", battle.ids)
     battle.play(args.seconds)
 

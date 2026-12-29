@@ -97,9 +97,10 @@ def add_body(scene, rig, facing_node, series, times, start, base_speed, other_ri
                 continue
             shown.add_to_scene(scene, facing_node)
         segments = series.segments(shown, window, base_speed)
-        poses = shown.pose_tracks(segments, times)
-        for path, mask in game_clips.hidden_nodes(series.rows, series.track.statics, shown.paths, count).items():
-            mask = mask[series.first_tick:][ticks]
+        said = {path: state[series.first_tick:][ticks] for path, state in game_clips.node_states(series.rows, series.track.statics, shown.paths, count).items()}
+        poses = shown.dress(scene, segments, times, shown.pose_tracks(segments, times), said)
+        for path, state in said.items():                 # a bone takes with it what hangs on it
+            mask = state < 0
             if mask.any() and path in shown.nodes:
                 track = poses.setdefault(path, {k: np.tile(v, (len(times), 1)) for k, v in shown.rest[path].items()})
                 track["scale"] = np.where(mask[:, None], NOTHING[0], track["scale"])

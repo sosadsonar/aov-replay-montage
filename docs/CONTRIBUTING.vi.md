@@ -26,7 +26,7 @@ Cài như [hướng dẫn sử dụng](USER_GUIDE.vi.md#cài-đặt-một-lần)
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
-| `AOV_LAB` | `~/aov-lab` | mỗi bản game một lab |
+| `AOV_LAB` | `~/aov-lab` | một lab chứa một bản game; cập nhật ghi đè, `--keep-old` thì tạo lab mới |
 | `AOV_BLENDER` | `blender` trong PATH | ví dụ `/snap/bin/blender` |
 
 ```sh
@@ -35,6 +35,19 @@ python -m aov.native.vm                          # 1000 / 1000 times: máy ảo 
 python -m aov.native.build                       # địa chỉ, offset tìm được
 python -m aov.update --no-phone --play 60        # chạy 60 giây của một trận
 ```
+
+## Đóng gói để tải về
+
+`tools/package.py` gói app cùng một bản Python đầy đủ, FFmpeg và các script keyframe, cho hệ điều hành đang chạy nó. Sau đó `tools/smoke.py` thử bản vừa gói: thư viện, video,
+cửa sổ và các lệnh. GitHub chạy cả hai (`.github/workflows/build.yml`):
+
+| Khi nào | Chạy gì |
+| --- | --- |
+| push hoặc pull request có sửa ngoài docs | test, trên Linux |
+| tag như `v0.1.0` | Linux, Windows và macOS, rồi tạo bản phát hành kèm file |
+| Actions > build > Run workflow | các hệ điều hành bạn chọn; file tự xóa sau 3 ngày |
+
+File của game không bao giờ nằm trong gói. Game cập nhật thì người chơi chép lại từ điện thoại của mình; chỉ cần gói mới khi code phải sửa.
 
 ## Kiến trúc
 
@@ -59,6 +72,7 @@ flowchart TD
 | `aov/native` | máy ảo, trận đấu, bản ghi. Mọi thứ phụ thuộc bản build nằm ở `build.py` |
 | `aov/tables` | bảng cấu hình, tên tướng, map |
 | `aov/scene` | GLB, hiệu ứng, âm thanh, lệnh xuất |
+| `aov/studio` | app desktop; chữ của app nằm trong `locales/`, xem [I18N](I18N.md) |
 | `blender/` | chạy bên trong Blender, không import được `aov` |
 
 Chi tiết (tiếng Anh): [NATIVE_VM](NATIVE_VM.md) (chạy code game), [MONTAGE_EXPORT](MONTAGE_EXPORT.md) (dựng hình, tiếng).

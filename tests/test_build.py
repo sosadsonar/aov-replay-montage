@@ -1,5 +1,7 @@
 """Finding a new build's addresses and names, and choosing its lab; no game files needed."""
+import os
 import hashlib
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -11,6 +13,7 @@ import numpy as np
 from aov import paths, update
 from aov.core import device
 from aov.native import build
+from aov.replay import matches
 
 BL = lambda at, to: 0x94000000 | (to - at) // 4 & 0x3FFFFFF
 
@@ -45,8 +48,29 @@ class Build(unittest.TestCase):
         self.assertEqual((methods["Go"], base), (["int a, bool b = True"], "Parent"))
 
 
+class Lacks(unittest.TestCase):
+    def test_what_only_a_rooted_phone_has_is_told_from_what_can_be_made_here(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lab = Path(folder)
+            native, out = lab / "input/native", lab / "out"
+            with mock.patch.multiple(paths, NATIVE=native, INPUT=lab / "input", DECODED_ZIP=out / "decoded.zip", SMALL_ZIP=out / "small.zip"):
+                self.assertEqual(matches.lacks(), {"files": ["libil2cpp.so", "global-metadata.dat", "Resources"], "root": True})
+                (lab / "input/battle-data/Resources/1.0/Databin").mkdir(parents=True)
+                native.mkdir()
+                (native / "libil2cpp.so").touch()
+                self.assertEqual(matches.lacks(), {"files": ["global-metadata.dat"], "root": True})
+                (native / "global-metadata.dat").touch()
+                found = matches.lacks()
+                self.assertFalse(found["root"])
+                self.assertIn("decoded.zip", found["files"])
+                out.mkdir()
+                for name in found["files"]:
+                    (out if name.endswith(".zip") else native).joinpath(name).touch()
+                self.assertEqual(matches.lacks(), {"files": [], "root": False})
+
+
 class Update(unittest.TestCase):
-    def test_a_new_build_gets_its_own_lab(self):
+    def test_a_new_build_goes_over_the_old_one_or_beside_it(self):
         with tempfile.TemporaryDirectory() as folder:
             lab = Path(folder, "aov-lab-1.64.1.14")
             native = lab / "input/native"
@@ -55,9 +79,36 @@ class Update(unittest.TestCase):
                 phone = dict(name="1.65.1.2", md5=[hashlib.md5(b"new").hexdigest(), ""])
                 self.assertEqual(update.choose_lab(phone), lab)                 # empty: fill it
                 (native / "libil2cpp.so").write_bytes(b"old")
-                self.assertEqual(update.choose_lab(phone), lab.with_name("aov-lab-1.65.1.2"))
-                (native / "libil2cpp.so").write_bytes(b"new")
                 self.assertEqual(update.choose_lab(phone), lab)
+                self.assertEqual(update.choose_lab(phone, keep_old=True), lab.with_name("aov-lab-1.65.1.2"))
+                (native / "libil2cpp.so").write_bytes(b"new")
+                self.assertEqual(update.choose_lab(phone, keep_old=True), lab)
+
+    def test_a_known_build_needs_no_root(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lab = Path(folder)
+            for name in ("libil2cpp.so", "global-metadata.dat"):
+                (lab / name).write_bytes(name.encode())
+            with mock.patch.multiple(paths, LAB=lab, NATIVE=lab):
+                self.assertIsNone(update.held_sums("18", "1.64.1.15"))
+                sums = [hashlib.md5(n).hexdigest() for n in (b"libil2cpp.so", b"global-metadata.dat")]
+                (lab / "build.json").write_text(json.dumps(dict(code="18", resources="1.64.1.15", md5=sums)))
+                self.assertEqual(update.held_sums("18", "1.64.1.15"), sums)
+                self.assertIsNone(update.held_sums("18", "1.64.1.16"))          # updated
+                self.assertIsNone(update.held_sums("19", "1.64.1.15"))
+                (lab / "libil2cpp.so").write_bytes(b"half")                     # damaged here
+                self.assertIsNone(update.held_sums("18", "1.64.1.15"))
+
+    def test_new_folder_names_take_over_what_is_here(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lab = Path(folder)
+            (lab / "bundles/Resources/1.64.1").mkdir(parents=True)
+            (lab / "bundles/Resources/1.64.1/hero").write_bytes(b"x")
+            with mock.patch.multiple(paths, INPUT=lab, BUNDLES=lab / "bundles", SOUND=lab / "sound"):
+                for _ in range(2):
+                    update.follow({"Resources": "1.65.1", "Extra": "2022.V3"})
+                    self.assertEqual([p.name for p in (lab / "bundles/Resources").iterdir()], ["1.65.1"])
+            self.assertEqual((lab / "bundles/Resources/1.65.1/hero").read_bytes(), b"x")
 
     def test_what_is_left_on_the_phone(self):
         skipped = [n for n in ("assetbundle", "Sound_DLC", "MallLua.pkg.bytes", "ILua_1.pkg.bytes", "puffer_res.eifs", "Ages", "Blueprint",
@@ -68,6 +119,86 @@ class Update(unittest.TestCase):
         rows = [(str(k), 60, 0) for k in range(5)]
         self.assertEqual([len(b) for b in device._batches(rows, count=3, size=1000)], [3, 2])
         self.assertEqual([len(b) for b in device._batches(rows, count=9, size=130)], [2, 2, 1])
+
+
+@unittest.skipIf(device.ON_PHONE, "needs a PC")
+class Phone(unittest.TestCase):
+    """device.py against a phone made of two small scripts: adb runs the command here, su notes that it was asked."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        for name, text in (("adb", 'shift 2; [ -n "$GONE" ] && { echo "adb: no devices/emulators found" >&2; exit 1; }\n'
+                                   '[ -n "$DENIED" ] && case "$1" in su*) ;; *) echo "ls: x: Permission denied" >&2; exit "$DENIED";; esac\nexec sh -c "$1"'),
+                           ("su", 'echo x >> "$ASKED"; [ -n "$NO_ROOT" ] && { echo "su: not found" >&2; exit 127; }\nexec sh -c "$2"')):
+            (self.home / name).write_text("#!/bin/sh\n" + text + "\n")
+            (self.home / name).chmod(0o755)
+        self.there, self.here, self.asked = self.home / "phone", self.home / "pc", self.home / "asked"
+        (self.there / "RecentRecords").mkdir(parents=True)
+        (self.there / "RecentRecords/1.abc").write_bytes(b"\0match\n" * 99)
+        self.world = {"PATH": f"{self.home}:{os.environ['PATH']}", "ASKED": str(self.asked)}
+
+    def copy(self, **world):
+        with mock.patch.dict(os.environ, {**self.world, **world}):
+            return device.sync(str(self.there), self.here, ["RecentRecords"], log=lambda *_: None)
+
+    def test_no_root_where_adb_may_read(self):
+        self.assertEqual(self.copy(), ["RecentRecords/1.abc"])
+        self.assertEqual((self.here / "RecentRecords/1.abc").read_bytes(), b"\0match\n" * 99)
+        self.assertEqual(self.copy(), [])                                       # nothing twice
+        (self.there / "RecentRecords/1.abc").write_bytes(b"newer")
+        self.assertEqual(self.copy(), ["RecentRecords/1.abc"])                  # and what changed goes over it
+        self.assertEqual((self.here / "RecentRecords/1.abc").read_bytes(), b"newer")
+        self.assertFalse(self.asked.exists())
+
+    def test_root_where_it_may_not(self):
+        for code in "10":                                                       # "|| true" hides the code, not the words
+            self.copy(DENIED=code)
+            self.assertTrue(self.asked.exists())
+            self.asked.unlink()
+            (self.here / "RecentRecords/1.abc").unlink()
+
+    def test_what_went_wrong_is_said(self):
+        with self.assertRaisesRegex(OSError, "Permission denied.*root"):
+            self.copy(DENIED="1", NO_ROOT="1")
+        self.asked.unlink()
+        with self.assertRaisesRegex(OSError, "no phone"):
+            self.copy(GONE="1")
+        self.assertFalse(self.asked.exists())
+
+    def test_matches_lie_in_a_folder_of_the_account(self):
+        """As on a real phone; one that was kept by hand as well comes once, half a replay and one that is here do not come."""
+        head = json.dumps({"roleInfo": {}, "playerInfo": [], "gameStartTime": 5}).encode("utf-8-sig")
+        for name in ("RecentRecords/7_8/11", "RecentRecords/7_8/12", "SavingRecords/7_8/12", "SavingRecords/7_8/13", "RecentRecords/7_8/14"):
+            file = self.there / f"{name}.abch"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(head)
+            if not name.endswith("14"):
+                file.with_suffix(".abc").write_bytes(b"match")
+        (self.here / "9").mkdir(parents=True)
+        for end in ("abc", "abch"):
+            (self.here / f"9/11.{end}").write_bytes(head)
+        with mock.patch.dict(os.environ, self.world), mock.patch.object(paths, "GAME_FILES", str(self.there)), mock.patch.object(paths, "INPUT", self.here):
+            self.assertEqual(set(matches.on_phone(matches.here())), {"12", "13"})
+            self.assertEqual(sorted(update.copy_matches()), [f"{n}.{end}" for n in ("RecentRecords/7_8/12", "SavingRecords/7_8/13") for end in ("abc", "abch")])
+            self.assertEqual((matches.on_phone(matches.here()), update.copy_matches()), ({}, []))
+            self.assertEqual(set(matches.here()), {"11", "12", "13"})
+            with mock.patch.object(paths, "GAME_FILES", str(self.home / "no-game")), self.assertRaises(OSError):
+                matches.phone_files()
+
+    def test_plugged_in_allowed_and_pulled(self):
+        rows = ["", "7\tunauthorized\n", "7\tdevice\n", "7\tdevice\n", "7\tdevice\n8\toffline\n", "", "7\tdevice\n"]
+        pushed = "".join(f"{len(r):04x}{r}" for r in rows)
+        (self.home / "adb").write_text(f"#!/bin/sh\nprintf '%s' '{pushed}'\n")       # then adb's server ends
+        with mock.patch.dict(os.environ, self.world):
+            states = device.watch(wait=0)
+            self.assertEqual([next(states) for _ in range(8)], ["", "unauthorized", "device", "device", "", "device", "", "unauthorized"])
+            states.close()
+        with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere")}):
+            states = device.watch(wait=0)
+            self.assertEqual(next(states), "")                                  # no adb: no phone, and no crash
+            states.close()
 
 
 if __name__ == "__main__":

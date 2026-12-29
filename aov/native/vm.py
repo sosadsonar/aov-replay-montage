@@ -15,6 +15,7 @@ Unity engine calls (icalls into libunity) are not provided: only pure logic runs
 """
 import collections
 import functools
+import hashlib
 import json
 import math
 import os
@@ -30,6 +31,7 @@ from unicorn import *
 from unicorn.arm64_const import *
 
 from aov import paths
+from aov.core import machine
 
 NATIVE = paths.LAB / "input/native"
 UNPACKED_FROM, IMAGE, METADATA = NATIVE / "libil2cpp.so", NATIVE / "libil2cpp.image.bin", NATIVE / "global-metadata.dat"
@@ -52,10 +54,14 @@ def code_range():
 
 @functools.lru_cache(maxsize=1)
 def shim():
-    """(machine code, {name: address}) of libc_shim.c; compiled once with the NDK into the lab's out/."""
+    """(machine code, {name: address}) of libc_shim.c. It lies ready beside it; when the source was changed it is compiled with the NDK into the lab's out/."""
+    source = Path(__file__).with_name("libc_shim.c")
+    ready = json.loads(source.with_suffix(".json").read_text())
+    if ready["of"] == hashlib.sha1(source.read_text(encoding="utf-8").encode()).hexdigest():
+        return source.with_suffix(".bin").read_bytes(), ready["at"]
     out = paths.LAB / "out/libc_shim"
     if not out.with_suffix(".json").exists():
-        ndk = sorted(Path.home().glob("Android/Sdk/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin"))[-1]
+        ndk = machine.ndk()
         elf = str(out.with_suffix(".elf"))
         subprocess.run([ndk / "clang", "--target=aarch64-linux-android24", "-O2", "-ffreestanding", "-fno-builtin", "-w",
                         "-fno-stack-protector", "-mno-outline-atomics", "-nostdlib", "-static", f"-Wl,-Ttext={SHIM:#x}",

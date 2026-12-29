@@ -37,6 +37,19 @@ python -m aov.native.build                       # the addresses and offsets it 
 python -m aov.update --no-phone --play 60        # plays 60 s of a match
 ```
 
+## Packages to download
+
+`tools/package.py` packs the app with a whole Python, FFmpeg and the keyframe scripts, for the system it runs on; `tools/smoke.py` then tries that copy: libraries, video, the
+window and its commands. GitHub runs them (`.github/workflows/build.yml`):
+
+| When | What runs |
+| --- | --- |
+| a push or pull request that touches more than the docs | the tests, on Linux |
+| a tag such as `v0.1.0` | Linux, Windows and macOS, then a release with the files |
+| Actions > build > Run workflow | the systems you tick; the files are deleted after 3 days |
+
+Files of the game never go into a package. After a game update players copy them again from their own phone; a new package is only needed when the code has to change.
+
 ## How it fits together
 
 ```mermaid
@@ -60,6 +73,7 @@ flowchart TD
 | `aov/native` | emulator, battle, record. What depends on the game build is in `build.py` |
 | `aov/tables` | configuration tables, hero names, map |
 | `aov/scene` | GLB, effects, sound, the export command |
+| `aov/studio` | the desktop app; its texts are in `locales/`, see [I18N](docs/I18N.md) |
 | `blender/` | runs inside Blender and cannot import `aov` |
 
 More detail: [NATIVE_VM](docs/NATIVE_VM.md) (running the game's code), [MONTAGE_EXPORT](docs/MONTAGE_EXPORT.md) (picture and sound).

@@ -24,6 +24,8 @@ PACK_LIST = "assetbundle/resourcepackerinfosetall.assetbundle"
 class AssetStore:
     def __init__(self, local_root, game_root=GAME_ROOT, fetch=True):
         self.local_root = Path(local_root)
+        # aov.update keeps the small files of every hero (tables, actions) in battle-data: they need no copy and no phone
+        self.roots = [self.local_root] + ([paths.INPUT / "battle-data"] if self.local_root == paths.BUNDLES else [])
         self.game_root = game_root
         self.fetch = fetch and game_root is not None
         self._listings = {}
@@ -39,13 +41,13 @@ class AssetStore:
             names = set()
             if self.fetch:
                 try:
-                    out = device.root(f"ls {shlex.quote(self.game_root + '/' + relative_dir)} 2>/dev/null || true").decode()
+                    out = device.shell(f"ls {shlex.quote(self.game_root + '/' + relative_dir)} || true").decode()
                     names.update(out.split())
                 except OSError:
                     pass
-            local = self.local_root / relative_dir
-            if local.is_dir():
-                names.update(p.name for p in local.iterdir())
+            for root in self.roots:
+                if (root / relative_dir).is_dir():
+                    names.update(p.name for p in (root / relative_dir).iterdir())
             self._listings[relative_dir] = sorted(names)
         return self._listings[relative_dir]
 
@@ -55,9 +57,9 @@ class AssetStore:
 
     def path(self, relative):
         """Local path of a file given relative to the game root."""
-        target = self.local_root / relative
-        if target.is_file():
-            return target
+        for root in self.roots:
+            if (root / relative).is_file():
+                return root / relative
         if self.fetch and self.exists(relative):
             return self._copy(relative)
         raise FileNotFoundError(f"{relative} is not in the local mirror or the game directory")
@@ -66,7 +68,7 @@ class AssetStore:
         """Resolve a path such as assetbundle/battle/... under either resource root."""
         for root in RESOURCE_ROOTS:
             candidate = f"{root}/{relative}"
-            if (self.local_root / candidate).is_file() or (self.fetch and self.exists(candidate)):
+            if any((r / candidate).is_file() for r in self.roots) or (self.fetch and self.exists(candidate)):
                 return self.path(candidate)
         raise FileNotFoundError(f"{relative} is not under {' or '.join(RESOURCE_ROOTS)}")
 

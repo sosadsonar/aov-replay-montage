@@ -41,7 +41,7 @@ match (median 24.65 u, and the other team won). Hotfixes are not loaded and were
 ## Reproduce
 
 Needs in `~/aov-lab/input/native/`: `libil2cpp.so` and `global-metadata.dat` as shipped (copied from the phone earlier),
-`il2cpp-names.tsv` for looking up addresses. Tools: `unicorn` 2.1.4 in `~/aov-lab/venv`, any Android NDK in `~/Android/Sdk/ndk`.
+`il2cpp-names.tsv` for looking up addresses. Tools: `unicorn` 2.1.4 in `~/aov-lab/venv`, and an Android NDK in `~/Android/Sdk/ndk` only when `libc_shim.c` was changed (its machine code lies beside it).
 
 ```sh
 PYTHONPATH=. ~/aov-lab/venv/bin/python -m aov.native.vm

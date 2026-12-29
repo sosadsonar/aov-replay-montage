@@ -63,7 +63,7 @@ class PrefabRig(hm.HeroRig):
         key = (id(scene), renderer.object_reader.path_id)
         if key not in self._shared:
             mesh = hm.read_mesh(self.index.get(renderer.m_Mesh, "Mesh"))
-            materials = [hm.add_material(scene, self.index, m) for m in renderer.m_Materials]
+            materials = [hm.add_material(scene, self.index, m) for m in hm.coats(self.index, renderer, len(mesh.m_SubMeshes))]
             primitives = hm.skinned_primitives(scene, renderer, mesh, materials)
             binds = np.asarray([[[getattr(m, f"e{i}{j}") for j in range(4)] for i in range(4)]
                                 for m in mesh.m_BindPose])
@@ -81,7 +81,7 @@ class PrefabRig(hm.HeroRig):
                                    "inverseBindMatrices": ibm, "skeleton": root_node})
         node = scene.add("nodes", {"name": f"{name} mesh", "mesh": mesh_id, "skin": skin})
         scene.data["nodes"][root_node]["children"].append(node)
-        self.meshes.append({"mesh": mesh.m_Name, "joints": len(joints)})
+        self.meshes.append({"mesh": mesh.m_Name, "joints": len(joints), "vertices": hm.vertex_count(mesh)})
 
 
 def soldier_prefab(config, camp):
@@ -174,7 +174,7 @@ def _add_instance(scene, rig, name, camp_color, states, pos, face, times, start,
     for row in segments:
         if row["clip"] not in rig.clips:
             row["clip"] = "Idle"
-    poses = rig.pose_tracks(segments, times)
+    poses = rig.dress(scene, segments, times, rig.pose_tracks(segments, times))
     return spans((rig.nodes[path], values) for path, values in poses.items()), channels
 
 

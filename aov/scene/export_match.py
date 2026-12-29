@@ -1,6 +1,8 @@
 """Export any moments of a match: GLB, the game's own effects, sound and a first camera plan for each.
 
     python -m aov.scene.export_match <match> --list                       who killed whom and when; exports nothing
+    python -m aov.scene.export_match <match> --list --json                the same for a program: heroes, kills, fights (aov/replay/fights.py)
+    python -m aov.scene.export_match <match> --fights 12 14               fights by their number in that list; without numbers all of them
     python -m aov.scene.export_match <match> --at 3:20-3:35 --at 500      stretches, or single moments
     python -m aov.scene.export_match <match> --deaths --before 7 --after 3        every death of a hero
     python -m aov.scene.export_match <match> --deaths Raz team1 --kills Murad       some heroes, or a whole team
@@ -30,10 +32,12 @@ import subprocess
 import time
 
 from aov import paths
+from aov.scene.clip_rows import BODIES, outdated
+from aov.replay import multi_kill
+from aov.replay.fights import FORMAT, fights
 
 FORMATS, SOUNDS = ("blend", "glb"), ("flac", "wav", "ogg", "m4a", "mp3", "none")
 EYES_BEFORE = 2.5                         # seconds of a hero's own view before a kill
-STREAK_SECONDS = 10.0                     # between two kills of a streak; the announcer's own limit was not looked up
 
 
 def seconds(text):
@@ -65,13 +69,13 @@ def pick_heroes(words, roster):
 
 
 def streaks(kills, least):
-    """[(times, killer, victims)] of runs of kills by one hero, each within STREAK_SECONDS of the one before."""
+    """[(times, killer, victims)] of runs of kills by one hero, counted as the game does (multi_kill)."""
     runs, last = [], {}
     for when, killer, victim in kills:
         if killer is None:
             continue
         run = last.get(killer)
-        if run is None or when - run[0][-1] > STREAK_SECONDS:
+        if run is None or not multi_kill.goes_on(len(run[0]), when - run[0][-1]):
             run = last[killer] = ([], killer, [])
             runs.append(run)
         run[0].append(when)
@@ -85,8 +89,9 @@ def busiest(kills):
     return max(killers, key=killers.count) if killers else None
 
 
-def windows(args, kills, roster, length):
-    """[dict(name, start, end, focus, moments)] in order; focus: roster index or None, moments: [(s, killer, victim)]."""
+def windows(args, kills, roster, length, found=()):
+    """[dict(name, start, end, focus, moments)] in order; focus: roster index or None, moments: [(s, killer, victim)].
+    found: what fights() says."""
     names = [p["hero_name"] for p in roster]
     out = []
 
@@ -117,6 +122,11 @@ def windows(args, kills, roster, length):
         for times, killer, victims in streaks(inside, args.streaks):
             add(f"{names[killer]}-{len(times)}-kills", times[0] - args.before, times[-1] + args.after, killer,
                 [(t, killer, v) for t, v in zip(times, victims)])
+    if args.fights is not None:
+        if wrong := [n for n in args.fights if not 1 <= n <= len(found)]:
+            raise ValueError(f"no fight {wrong[0]}; there are 1 to {len(found)}")
+        for n in args.fights or range(1, len(found) + 1):
+            out.append(fight_window(found[n - 1], names))
     if args.merge:
         out = merge(out)
     if args.full:
@@ -130,6 +140,11 @@ def windows(args, kills, roster, length):
         focus, = pick_heroes([args.focus], roster) if not args.focus.lower().startswith("team") else (None,)
         for row in out:
             row["focus"] = focus
+    return named(out)
+
+
+def named(out):
+    """In order, every name with its time in front and none twice."""
     out.sort(key=lambda r: (r["start"], r["name"]))
     for row in out:
         whole, rest = divmod(int(round(row["start"])), 60)
@@ -140,6 +155,43 @@ def windows(args, kills, roster, length):
         if seen[row["name"]] > 1:
             row["name"] += f"-{seen[row['name']]}"
     return out
+
+
+def fight_window(fight, names):
+    """The clip of a fight."""
+    kills, main = fight["kills"], fight["main"]
+    alone = len(kills) == 1 and main is not None
+    return dict(name=f"{names[main]}-kills-{names[kills[0]['who']]}" if alone else f"fight-{len(kills)}-kills" if kills else f"fight-{names[main]}", start=fight["start"], end=fight["end"], focus=main,
+                moments=[(k["at"], k["by"], k["who"]) for k in kills])
+
+
+def tell(match, roster, kills, length, found, rows, out):
+    """What --list --json prints; heroes are numbers in "heroes", clip: the name its export has or would have."""
+    known = json.loads((out / "clips.json").read_text(encoding="utf-8")) if (out / "clips.json").exists() else {}
+    names, clips = [p["hero_name"] for p in roster], {}
+    for n, fight in enumerate(found):
+        clips.update({f"{r['start']} {r['end']}": r["name"] for r in named([fight_window(fight, names)])})
+    return {"format": FORMAT, "match": str(match), "length": round(length, 2), "heroes": [{"name": p["hero_name"], "id": p["heroId"], "camp": p["bCamp"], "skin": p.get("skinId")} for p in roster],
+            "kills": [{"at": round(t, 2), "by": k, "who": v} for t, k, v in kills],
+            "fights": [{"number": n + 1, **f, "clip": (name := clips[f"{f['start']} {f['end']}"]), "ready": name in known} for n, f in enumerate(found)],
+            "clips": [{"name": n, **{k: v.get(k) for k in ("start", "end")}} for n, v in known.items()], "folder": str(out),
+            "chosen": [{"name": r["name"], "start": round(r["start"], 2), "end": round(r["end"], 2)} for r in rows]}
+
+
+def heroes(match, run=True):
+    """(track, roster with the heroes' names)"""
+    from aov.scene.match_sound import open_match
+    track, roster = open_match(match, run=run)
+    catalog = json.loads(paths.SKIN_CATALOG.read_bytes())["heroes"]
+    for p in roster:
+        p["hero_name"] = catalog.get(str(p["heroId"]), {}).get("name") or f"Hero {p['heroId']}"
+    return track, roster
+
+
+def listing(match):
+    """What --list --json prints, for other modules."""
+    track, roster = heroes(match)
+    return tell(match, roster, track.kills(), track.last * .066, fights(track, roster), (), paths.OUT / "montage" / str(match))
 
 
 def merge(rows):
@@ -234,6 +286,9 @@ def export(row, args, replay, plan_data):
         del sizes["glb"]
     return {"seconds_to_build": round(time.time() - began, 1), "mb": sizes,
             "models": {a["hero_name"]: a.get("prefab") or a.get("reason") for a in report["actors"]},
+            "bodies": BODIES,
+            "bodiless": sorted(a["hero_name"] for a in report["actors"] if a.get("mode") == "marker"),
+            "stand_ins": {a["hero_name"]: a["stand_in"] for a in report["actors"] if a.get("stand_in")},
             "effects_mb": round(sum(f.stat().st_size for f in effects.rglob("*") if f.is_file()) / 1e6, 1) if effects.exists() else 0,
             "audio": (report.get("audio") or {}).get("files") or (report.get("audio") or {}).get("error"),
             "effects": {k: v for k, v in (report.get("effects") or {}).items() if isinstance(v, int)}}
@@ -246,9 +301,11 @@ def options():
     what.add_argument("--at", action="append", metavar="TIME[-TIME]", help="3:20-3:35, 312-327, or one moment with --before/--after")
     what.add_argument("--deaths", nargs="*", metavar="HERO", help="every death, or those of these heroes / team1 / team2")
     what.add_argument("--kills", nargs="*", metavar="HERO", help="every kill, or those by these heroes / team1 / team2")
-    what.add_argument("--streaks", type=int, metavar="N", help=f"N or more kills by one hero, at most {STREAK_SECONDS:g} s apart")
+    what.add_argument("--streaks", type=int, metavar="N", help=f"N or more kills by one hero, each less than {multi_kill.SECONDS:g} s after the last ({multi_kill.SECONDS_FROM_FOUR:g} s from the fifth on), as the game counts")
+    what.add_argument("--fights", nargs="*", type=int, metavar="N", help="every fight, or those with these numbers in --list")
     what.add_argument("--full", action="store_true", help="the whole match, or --from/--to of it")
     what.add_argument("--list", action="store_true", help="only print the kills and the chosen clips")
+    what.add_argument("--json", action="store_true", help="--list: as JSON")
     how = parser.add_argument_group("length")
     how.add_argument("--before", type=float, default=7, help="seconds before a kill, death or single moment (7)")
     how.add_argument("--after", type=float, default=3, help="seconds after it (3)")
@@ -287,41 +344,44 @@ def options():
 def main():
     parser = options()
     args = parser.parse_args()
-    if not (args.at or args.deaths is not None or args.kills is not None or args.streaks or args.full or args.list):
-        parser.error("choose something: --at, --deaths, --kills, --streaks, --full or --list")
+    if not (args.at or args.deaths is not None or args.kills is not None or args.streaks or args.fights is not None or args.full or args.list):
+        parser.error("choose something: --at, --deaths, --kills, --streaks, --fights, --full or --list")
     if min(args.before, args.after) < 0 or args.fps <= 0 or args.part <= 0 or not 0 < args.slow <= 1:
         parser.error("--before and --after cannot be negative, --fps and --part must be positive, --slow between 0 and 1")
     try:
         "blend" in args.format and not args.list and blender()
     except ValueError as exc:
         parser.error(str(exc))
-    from aov.scene.match_sound import open_match
     began = time.time()
     try:
         size = [int(v) for v in args.size.lower().split("x")]
-        track, roster = open_match(args.match, run=True)
-        catalog = json.loads(paths.SKIN_CATALOG.read_bytes())["heroes"]
-        for p in roster:
-            p["hero_name"] = catalog.get(str(p["heroId"]), {}).get("name") or f"Hero {p['heroId']}"
+        track, roster = heroes(args.match)
         kills, length = track.kills(), track.last * .066
-        rows = windows(args, kills, roster, length)
+        found = fights(track, roster)
+        rows = windows(args, kills, roster, length, found)
     except (OSError, ValueError, KeyError) as exc:
         parser.exit(1, f"{parser.prog}: {exc}\n")
+    args.out = args.out or paths.OUT / "montage" / args.match
+    if args.list and args.json:
+        return print(json.dumps(tell(args.match, roster, kills, length, found, rows, args.out), ensure_ascii=False))
     print(f"match {args.match}, {clock(length)}, ready after {time.time() - began:.0f} s")
     if args.list:
         for when, killer, victim in kills:
             name = lambda i: f"{roster[i]['hero_name']} (team {roster[i]['bCamp']})" if i is not None else "no hero"
             print(f"  {clock(when):>7}  {name(killer)} > {name(victim)}")
+        print("fights:")
+        for n, f in enumerate(found, 1):
+            who = roster[f["main"]]["hero_name"] if f["main"] is not None else "no hero"
+            print(f"  {n:3d}  {clock(f['start']):>7} - {clock(f['end']):>7}  {f['kind']:5s} {who}, {f['people'][0]}v{f['people'][1]}, {f['score'][0]}:{f['score'][1]}" + (f", {f['multi']['count']} in a row" if f["multi"] else ""))
     for row in rows:
         row["focus_hero"] = roster[row["focus"]]["heroId"] if row["focus"] is not None else None
         print(f"{row['name']}: {clock(row['start'])} - {clock(row['end'])}")
     if args.list or not rows:
         return
-    args.out = args.out or paths.OUT / "montage" / args.match
     args.out.mkdir(parents=True, exist_ok=True)
     index = args.out / "clips.json"
     known = json.loads(index.read_text(encoding="utf-8")) if index.exists() else {}
-    todo = [r for r in rows if args.overwrite or not all((args.out / f"{r['name']}.{kind}").exists() for kind in args.format)]
+    todo = [r for r in rows if args.overwrite or outdated(known.get(r["name"], {})) or not all((args.out / f"{r['name']}.{kind}").exists() for kind in args.format)]
     for name in {r["name"] for r in rows} - {r["name"] for r in todo}:
         print(f"{name}: already there")
     failed, models = 0, {}
@@ -341,6 +401,10 @@ def main():
             index.write_text(json.dumps(dict(sorted(known.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             print(f"{row['name']}: {result['seconds_to_build']} s, {', '.join(f'{k} {v} MB' for k, v in result['mb'].items())}, effects {result['effects_mb']} MB", flush=True)
             models.update(result["models"])
+            for hero in result["bodiless"]:
+                print(f"NO BODY: {hero}: {result['models'][hero]}", flush=True)
+            for hero, reason in result["stand_ins"].items():
+                print(f"first look worn: {hero}: {reason}", flush=True)
     if models:
         print("models: " + ", ".join(f"{hero} {prefab}" for hero, prefab in sorted(models.items())))
     print(f"{len(todo) - failed} of {len(todo)} clips in {time.time() - began:.0f} s -> {args.out}")
