@@ -96,7 +96,7 @@ def copy_app(app, skill):
 START = """#!/bin/sh
 # without words: the window. "aov.update --sound" and the like: that command.
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1
 case "$1" in aov.*) ;; *) set -- aov.studio "$@" ;; esac
 exec "$here/{python}" -m "$@"
 """
@@ -121,7 +121,7 @@ def appimage(tree, out, version, work):
 
 
 def installer(tree, out, version, work):
-    (tree / "aov.cmd").write_text('@"%~dp0python\\python.exe" -s -X utf8 -m %*\r\n', newline="")
+    (tree / "aov.cmd").write_text('@"%~dp0python\\python.exe" -s -P -X utf8 -m %*\r\n', newline="")
     number = ".".join((re.findall(r"\d+", version) + ["0"] * 3)[:3]) if version[:1].isdigit() else "0.0.0"
     (work / "setup.iss").write_text(f"""[Setup]
 AppId=AoVMontage
@@ -143,9 +143,9 @@ Type: filesandordirs; Name: "{{app}}\\python"
 [Files]
 Source: "{tree}\\*"; DestDir: "{{app}}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
-Name: "{{userprograms}}\\AoV Montage"; Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-s -X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"
+Name: "{{userprograms}}\\AoV Montage"; Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-s -P -X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"
 [Run]
-Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-s -X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"; Description: "AoV Montage"; Flags: nowait postinstall skipifsilent
+Filename: "{{app}}\\python\\pythonw.exe"; Parameters: "-s -P -X utf8 -m aov.studio"; WorkingDir: "{{app}}\\app"; Description: "AoV Montage"; Flags: nowait postinstall skipifsilent
 """, encoding="utf-8")
     compiler = shutil.which("iscc") or next((str(p) for p in Path("C:/Program Files (x86)").glob("Inno Setup */ISCC.exe")), None)
     if not compiler:
@@ -178,11 +178,28 @@ def dmg(tree, out, version, work):
     return target
 
 
+def tried(target, work):
+    """Installs or opens the finished file as a player would and asks it for a command."""
+    if SYSTEM == "Windows":
+        run(target, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/DIR={work / 'installed'}")
+        words = ["cmd", "/c", work / "installed/aov.cmd"]
+    elif SYSTEM == "Darwin":
+        run("hdiutil", "attach", target, "-nobrowse", "-readonly", "-mountpoint", work / "opened")
+        words = [work / "opened/AoV Montage.app/Contents/MacOS/aov-montage"]
+    else:
+        words = [target]
+    said = run(*words, "aov.core.tools", capture_output=True, text=True, env={**os.environ, "APPIMAGE_EXTRACT_AND_RUN": "1", "AOV_LAB": str(work / "lab")}).stdout
+    print(said)
+    if not re.search(r"^ffmpeg .*[/\\]app[/\\]bin[/\\]", said, re.M):
+        raise SystemExit("the finished file does not find its own ffmpeg")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--skill", type=Path, required=True, help="a checkout of github.com/sosadsonar/skill-builder")
     parser.add_argument("--version", default="dev")
     parser.add_argument("--out", type=Path, default=REPO / "dist")
+    parser.add_argument("--try", dest="attempt", action="store_true", help="install the result on this computer and run it (GitHub does)")
     args = parser.parse_args()
     if not re.fullmatch(r"[\w.-]+", args.version):
         raise SystemExit("a version has letters, digits, dots and dashes only")
@@ -196,6 +213,8 @@ def main():
     run(program, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", tree / "app")
     run(program, "-X", "utf8", REPO / "tools/smoke.py", "--picture", out / f"smoke-{SYSTEM.lower()}.png", cwd=work)
     target = {"Linux": appimage, "Windows": installer, "Darwin": dmg}[SYSTEM](tree, out, args.version, work)
+    if args.attempt:
+        tried(target, work)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     target.with_name(target.name + ".sha256").write_text(f"{digest}  {target.name}\n", newline="\n")
     print(f"{target}: {target.stat().st_size >> 20} MB")
