@@ -79,7 +79,7 @@ class Decoder(unittest.TestCase):
 
     def test_the_words_for_other_processors_say_the_same(self):
         """Apple chips have no SSE2: ooz.h writes those few words out."""
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             plain = ooz.build(Path(folder, ooz.NAME), "-DOOZ_PLAIN")
             ooz._decoder.cache_clear()
             self.addCleanup(ooz._decoder.cache_clear)
@@ -96,7 +96,7 @@ class Installed(unittest.TestCase):
     first = {"Databin/a.bytes": b"a" * 70_000, "Databin/b.bytes": bytes(range(256)) * 900, "assetbundle/m.assetbundle": b"model", "version.txt": b"1.0.0.1|5", "Databin": None}
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.home, self.pulled, self.asked = Path(folder.name), [], []
         self.lab, self.work = self.home / "lab", self.home / "work"
@@ -112,7 +112,7 @@ class Installed(unittest.TestCase):
 
         def shell(command, timeout=0):
             if command.startswith("pm path"):
-                return "".join(f"package:{p}\n" for p in sorted(apps.iterdir())).encode()
+                return "".join(f"package:{p.as_posix()}\n" for p in sorted(apps.iterdir())).encode()
             if command.startswith("ls "):
                 return "\n".join(self.phone).encode()
             return self.phone[command.removeprefix("cat ").strip("'").rpartition("/")[2]]
