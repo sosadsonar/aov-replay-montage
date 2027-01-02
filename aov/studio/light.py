@@ -214,20 +214,34 @@ def seconds(shot, fps=FPS):
     return [a + n / fps for n in range(max(1, math.ceil((b - a) * fps - 1e-6)))]
 
 
+def no_card(_, text):
+    """Ends the command with Qt's words. Unheard, Qt shows them in a box of its own on Windows and the command waits for somebody to click it away."""
+    print(text, file=sys.stderr, flush=True)
+    os._exit(1)
+
+
 def hall(size):
     """(app, view, Theatre) without a screen."""
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
+    if sys.platform not in ("win32", "darwin"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
+    else:                                                # Qt's offscreen has no OpenGL there: a window nobody sees, drawn by Direct3D or Metal
+        os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")          # a point is a pixel, whatever the screen is set to
     os.environ.setdefault("QT_QUICK_BACKEND", "rhi")
-    from PySide6.QtCore import QUrl
+    from PySide6.QtCore import Qt, QUrl
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQuick import QQuickView
     app = QGuiApplication.instance() or QGuiApplication(["light"])
     view = QQuickView(QUrl.fromLocalFile(str(Path(__file__).with_name("ui") / "Alone.qml")))
     if view.errors():
         raise RuntimeError(view.errors()[0].toString())
+    view.sceneGraphError.connect(no_card)
     view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
     view.resize(*size)
+    if app.platformName() != "offscreen":
+        kind = Qt.WindowType
+        view.setFlags(kind.Tool | kind.FramelessWindowHint | kind.WindowDoesNotAcceptFocus | kind.WindowTransparentForInput)
+        view.setOpacity(0)
     view.show()
     from PySide6.QtCore import QObject
     root = view.rootObject()

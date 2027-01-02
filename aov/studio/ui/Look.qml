@@ -8,6 +8,7 @@ QtObject {
     property var now: ({})                                  // {word: colour}; Main.qml sets it. Without it the usual palette is worn
     property var words: ({})                                // of the language chosen, from locales/; Main.qml sets it
     property var keys: ({})                                 // {what: its key as it is shown}, see keys.py; Main.qml sets it
+    property string pictured: ""                            // art.stamp(): other words when the pictures of the heroes have come; Main.qml sets it
     property int round: 0                                   // the corners of the window; what reaches into one of them has to be as round (tests/test_studio_window.py)
     readonly property color room: now.room ?? "#1b1b1b"     // the ground of the window
     readonly property color panel: now.panel ?? "#242424"   // what lies on it: columns, heads of lists
@@ -83,6 +84,6 @@ QtObject {
     function clock(s) { return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") }
     function minutes(s) { return s < 90 ? t("common.seconds", { n: Math.round(s) }) : s < 5400 ? t("common.minutes", { n: Math.round(s / 60) }) : t("common.hours", { n: s < 36000 ? Math.round(s / 1800) / 2 : Math.round(s / 3600) }) }
     function icon(name, colour) { return "image://art/icon/" + name + "/" + String(colour).slice(-6) }
-    function art(kind, hero, skin) { return hero ? "image://art/" + kind + "/" + encodeURIComponent(hero) + "/" + skin : "" }      // kind: splash or label
-    function face(hero) { return hero && hero.name ? "image://art/hero/" + encodeURIComponent(hero.name) + "/" + hero.skin : "" }
+    function art(kind, hero, skin) { return hero ? "image://art/" + kind + "/" + encodeURIComponent(hero) + "/" + skin + "/" + pictured : "" }      // kind: splash or label
+    function face(hero) { return hero && hero.name ? "image://art/hero/" + encodeURIComponent(hero.name) + "/" + hero.skin + "/" + pictured : "" }
 }

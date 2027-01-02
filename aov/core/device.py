@@ -240,9 +240,16 @@ def _adb():
     return "adb", "-s", found[0]["serial"]
 
 
+def _there(row):
+    """Whether a row stands for something that is there. adb looks for emulators by itself and goes on listing a door behind which none answers, and an
+    address it was once told: "offline" says nothing there, while a phone on a cable that is offline is at least plugged in."""
+    serial, _, state = row.partition("\t")
+    return state not in ("offline", "connecting") or not (serial.startswith("emulator-") or ":" in serial)
+
+
 def watch(wait=3):
     """(adb's word for the phone, those that can be read as _usable says), now and at every change of that: "device" can be read, "unauthorized" waits for a
-    tap on its screen, "" is none. An emulator that comes and goes offline beside a phone is no change.
+    tap on its screen, "" is none. An emulator that is offline is none either, and no change when it comes and goes beside a phone.
 
     adb's server pushes the changes, nothing is asked again and again. Without adb, or when the server ends, it is tried again after wait seconds."""
     if ON_PHONE:
@@ -253,7 +260,7 @@ def watch(wait=3):
         try:
             with _server() as line:
                 for rows in _phones(line):
-                    states = [row.partition("\t")[2] for row in rows]
+                    states = [row.partition("\t")[2] for row in rows if _there(row)]
                     now = next((s for s in STATES if s in states), states[0] if states else ""), [r for r in rows if r.endswith("\tdevice")]
                     if now != last:                      # another phone that can be read counts as a change too
                         last = now

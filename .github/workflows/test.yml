@@ -48,4 +48,4 @@ jobs:
           export PATH="$(cygpath -u "$ANDROID_HOME")/platform-tools:$PATH"
           uv venv --python 3.14 .venv
           uv pip install --python .venv/Scripts/python.exe -r requirements.txt
-          .venv/Scripts/python.exe -m unittest -v tests.test_windows tests.test_installed tests.test_studio_keys tests.test_studio_window.WindowTests.test_settings_stand_in_straight_columns
+          .venv/Scripts/python.exe -m unittest -v tests.test_windows tests.test_installed tests.test_studio_keys tests.test_studio_stage.DrawnTests tests.test_studio_window.WindowTests.test_settings_stand_in_straight_columns

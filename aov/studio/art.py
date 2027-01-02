@@ -2,6 +2,7 @@
 
     image://art/icon/play/d6d6d6        image://art/hero/<name>/<number of the skin>        image://art/theme/frost
     image://art/splash/<name>/<skin>    image://art/label/<name>/<skin>     the large picture, and the badge of a skin's rank (empty if there is none)
+Look.qml writes stamp() behind those of a hero: another address, so Qt asks again when the pictures have come.
 
 A head the phone has not loaded yet is cut out of the skin pictures in the lab:
 ref/skins/<hero>/<nn>_<skin>.jpg are the pictures, manifest.csv beside them names them. ref/skins/faces.json may say where a face is:
@@ -24,16 +25,25 @@ ICONS = json.loads(Path(__file__).with_name("ui").joinpath("icons.json").read_te
 FACE = .5, .24, .24
 
 
-@functools.lru_cache(1)
+def stamp():
+    """Changes when the lists of names and pictures are written: on a new computer that is after the window was opened, when the files of the game are copied."""
+    return "-".join(str(file.stat().st_mtime_ns) if file.exists() else "0" for file in (paths.SKIN_CATALOG, pictures.KEPT))
+
+
 def heroes():
+    return _heroes(paths.SKIN_CATALOG.stat().st_mtime_ns if paths.SKIN_CATALOG.exists() else 0)
+
+
+@functools.lru_cache(1)
+def _heroes(_):
     """{hero in small letters: (id, {number the replay gives: name of the skin})}"""
     from aov.replay.matches import catalog
     return {h["name"].casefold(): (key, {k: s["name"] for k, s in h["skins"].items()}) for key, h in catalog().items() if "name" in h}
 
 
 @functools.lru_cache(1)
-def listed(stamp):
-    return json.loads(pictures.KEPT.read_text(encoding="utf-8")) if stamp else {}
+def listed(when):
+    return json.loads(pictures.KEPT.read_text(encoding="utf-8")) if when else {}
 
 
 def loaded(hero, skin, *kinds):
@@ -64,8 +74,12 @@ def large(hero, skin="0"):
     return QImage(str(found[0])) if found else art
 
 
-@functools.lru_cache(64)
 def face(hero, skin="0", side=96):
+    return _face(hero, skin, side, stamp())
+
+
+@functools.lru_cache(64)
+def _face(hero, skin, side, _):
     art = loaded(hero, skin, "small", "head") if side <= 100 else loaded(hero, skin, "head", "small")
     found = None if not art.isNull() else picture(hero, skin)
     if art.isNull() and not found:                       # neither: the hero's first look

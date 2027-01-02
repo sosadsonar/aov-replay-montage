@@ -2,6 +2,15 @@
 
 What changed for those who use the app. The numbers are those of the [releases](https://github.com/sosadsonar/aov-replay-montage/releases).
 
+## 0.1.3
+
+- **Windows: "Failed to initialize graphics backend for OpenGL" is gone.** The small pictures of the shots and the map behind the fights could not be drawn on Windows at all. They are drawn with Direct3D now.
+- "Phone plugged in, its replays cannot be read" no longer appears when no phone is there and adb only lists an emulator that does not answer.
+- A match that was analysed while the list of replays was read again no longer goes back to "Not analysed".
+- The pictures of the heroes appear as soon as the files of the game are copied, without starting the app again.
+
+**Tiếng Việt.** Trên Windows không còn lỗi "Failed to initialize graphics backend for OpenGL": ảnh xem trước của các cảnh quay và bản đồ sau các pha giao tranh trước đây không vẽ được, nay vẽ bằng Direct3D. App không còn báo "Đã cắm điện thoại nhưng không đọc được" khi không có điện thoại nào mà adb chỉ thấy một giả lập không trả lời. Trận đã phân tích không còn quay về "Chưa phân tích". Ảnh tướng hiện ngay sau khi chép xong file game, không cần mở lại app.
+
 ## 0.1.2
 
 - **Several phones or emulators at once.** An emulator that is offline no longer keeps the app from reading the phone. With several connected, the app takes the one that has the game, and lets you choose on the Match screen when more than one has it.

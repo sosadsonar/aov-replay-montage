@@ -17,20 +17,30 @@ from aov.scene.film_edit import covered, retimed
 from aov.studio import templates
 
 
-def stage_file(folder):
-    """A clip of ten seconds, without a map: A stands at the origin, B walks ten metres to the east."""
+def stage_file(folder, body=False):
+    """A clip of ten seconds, without a map: A stands at the origin, B walks ten metres to the east; body: B is a red board of two metres to be seen."""
     times, b = np.arange(0, 10.1, .5, np.float32), np.zeros((21, 3), np.float32)
     b[:, 0] = np.linspace(0, 10, 21)
     b[:, 2] = -5
-    body = times.tobytes() + b.tobytes()
-    tree = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(body)}], "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": times.nbytes}, {"buffer": 0, "byteOffset": times.nbytes, "byteLength": b.nbytes}],
+    data = times.tobytes() + b.tobytes()
+    tree = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(data)}], "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": times.nbytes}, {"buffer": 0, "byteOffset": times.nbytes, "byteLength": b.nbytes}],
             "accessors": [{"bufferView": 0, "componentType": 5126, "count": 21, "type": "SCALAR"}, {"bufferView": 1, "componentType": 5126, "count": 21, "type": "VEC3"}],
             "nodes": [{"name": "A tracking root", "translation": [0, 0, 0]}, {"name": "B tracking root"}, {"name": "Minion 3 tracking root"}],
             "animations": [{"samplers": [{"input": 0, "output": 1}], "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}}]}]}
+    if body:
+        board = np.array([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, -1, 0], [1, 1, 0], [-1, 1, 0]], np.float32)
+        tree["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": 2 * board.nbytes})
+        data += board.tobytes() + np.tile(np.array([0, 0, 1], np.float32), (6, 1)).tobytes()
+        tree["buffers"][0]["byteLength"] = len(data)
+        tree["accessors"] += [{"bufferView": 2, "componentType": 5126, "count": 6, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]},
+                              {"bufferView": 2, "byteOffset": board.nbytes, "componentType": 5126, "count": 6, "type": "VEC3"}]
+        tree |= {"scene": 0, "scenes": [{"nodes": [0, 1, 2]}], "materials": [{"doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1], "metallicFactor": 0}}],
+                 "meshes": [{"primitives": [{"attributes": {"POSITION": 2, "NORMAL": 3}, "material": 0}]}]}
+        tree["nodes"][1]["mesh"] = 0
     head = json.dumps(tree).encode()
     head += b" " * (-len(head) % 4)
     file = Path(folder) / "clip.glb"
-    file.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(head) + len(body)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(body), 0x004E4942) + body)
+    file.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(head) + len(data)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(data), 0x004E4942) + data)
     file.with_suffix(".report.json").write_text(json.dumps({"window_start": 100.0, "seconds": 10.0}))
     return file
 
@@ -208,6 +218,51 @@ class BelowTests(unittest.TestCase):
                 return self.kind
         found = below(Thing("Loader", Thing("Timeline", Thing("QQuickKeyframeGroup", Thing("Keyframe"))), Thing("Node", Thing("Material"))))
         self.assertEqual({one.kind for one in found}, {"Timeline", "QQuickKeyframeGroup", "Node", "Material"})
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+class DrawnTests(unittest.TestCase):
+    """Only here something is really drawn in 3D without a window, as the light pictures and the map are."""
+
+    def run_(self, *words, **env):
+        world = {k: v for k, v in os.environ.items() if k not in ("QT_QPA_PLATFORM", "QSG_RHI_BACKEND")} | env | {"PYTHONPATH": str(Path(__file__).parent.parent)}
+        return subprocess.run([sys.executable, *map(str, words)], capture_output=True, text=True, timeout=120, cwd=Path(__file__).parent.parent, env=world)
+
+    @unittest.skipUnless(sys.platform in ("win32", "darwin") or os.environ.get("DISPLAY"), "Qt's offscreen asks an X server for OpenGL")
+    def test_a_body_is_seen_where_it_walks(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            done = self.run_("-c", """
+import json, sys, time
+from aov.studio.light import hall
+app, view, theatre = hall([640, 360])
+theatre.open(sys.argv[1]); app.processEvents()
+pose, out, begun = theatre.stage.pose([{"at": 100, "on": ["A"], "yaw": 0, "pitch": 0, "distance": 20, "fov": 60, "lift": 0}], 100), [], time.time()
+for second in (100, 105, 110):
+    theatre.at(second); theatre.aim(theatre.eye, pose); theatre.focus(pose)
+    picture = view.grabWindow()
+    across = [picture.pixelColor(x, 180) for x in range(picture.width())]
+    red = [x for x, c in enumerate(across) if c.red() > 2 * c.blue() + 20]
+    out.append([picture.width(), picture.height(), picture.pixelColor(5, 5).name(), sum(red) / len(red) / 640 if red else None])
+from PySide6.QtQuick import QSGRendererInterface
+print(json.dumps({"seen": out, "by": view.rendererInterface().graphicsApi().name, "on": app.platformName(), "took": time.time() - begun}))
+""", stage_file(folder, body=True))
+            self.assertEqual(done.returncode, 0, done.stderr[-1500:])
+            told = json.loads(done.stdout.splitlines()[-1])
+            self.assertEqual([row[:2] for row in told["seen"]], [[640, 360]] * 3)
+            self.assertEqual({row[2] for row in told["seen"]}, {"#93a4b4"})
+            at = [row[3] for row in told["seen"]]
+            self.assertAlmostEqual(at[0], .5, 1)
+            self.assertTrue(at[0] + .1 < at[1] < at[2] - .1, at)
+            map_ = Path(folder) / "map.jpg"
+            done = self.run_("-m", "aov.studio.light", Path(folder) / "clip.glb", "--map", map_)
+            self.assertTrue(map_.exists(), done.stderr[-1500:])
+
+    @unittest.skipUnless(sys.platform == "win32", "only there Qt opens a box")
+    def test_without_a_graphics_card_the_command_ends_and_says_why(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            done = self.run_("-m", "aov.studio.light", stage_file(folder, body=True), "--map", Path(folder) / "map.jpg", QT_QPA_PLATFORM="offscreen", QSG_RHI_BACKEND="opengl")
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("Failed to initialize graphics backend", done.stderr)
 
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")

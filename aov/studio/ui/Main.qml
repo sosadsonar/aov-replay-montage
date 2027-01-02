@@ -28,6 +28,7 @@ ApplicationWindow {
     palette { toolTipBase: Look.pop; toolTipText: Look.text; dark: Look.edge; highlight: Look.chosen; highlightedText: Look.bright }
     Binding { target: Look; property: "words"; value: window.work.words }
     Binding { target: Look; property: "keys"; value: window.work.keys.first }
+    Binding { target: Look; property: "pictured"; value: window.work.pictured }
     Binding { target: Look; property: "now"; value: window.work.colours }
     Binding { target: Look; property: "round"; value: window.bare && !window.sheet && !window.large ? 12 : 0 }
 

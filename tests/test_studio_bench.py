@@ -436,6 +436,44 @@ print(json.dumps(out))
                                 "quick": ["no", ["1"], "1"], "which": ["7", "7", "8", "8", "8", "7", ""], "mine only": ["1"], "bad": ["blind", ["1"], "1", 3], "stuck": ["look", "ask"], "went on": ["yes", "yes"], "silent": "no", "ended": ["no", 2]})
 
 
+    def test_a_match_that_was_played_stays_so_when_the_list_was_made_anew(self):
+        """The list came again while it was played, so the row it had begun with was no longer the one on the screen."""
+        told = self.run_(START + """
+from PySide6.QtCore import QCoreApplication
+app = QCoreApplication([])
+row = lambda match: {"match": match, "start": int(match), "seconds": 60, "hero": None, "heroes": [], "here": True, "read": False, "fits": True}
+store = root / "native-battle"; store.mkdir(); place.paths.OUT = root
+work, begun = place.Work(), []
+place.Work.run = lambda self, kind, name, words, **how: begun.append(how["done"])
+place.Work.ask = lambda self, match, fresh=False: None
+class Job: state = "done"
+work.show([row("2"), row("1")]); work.select("1"); work.analyse()
+work.show([row("2"), row("1")], whole=True)
+begun[0](Job); out = [[r["read"] for r in work.rows]]
+(store / "2.pkl.gz").write_bytes(b""); work.show([row("2"), row("1")], whole=True)       # this list was begun before the match was done
+out.append([r["read"] for r in work.rows])
+print(json.dumps({"out": out}))
+""")
+        self.assertEqual(told["out"], [[False, True], [True, False]])
+
+    def test_heroes_get_their_faces_when_the_pictures_come(self):
+        """On a new computer the window is open before the files of the game are copied; it went on showing letters."""
+        told = self.run_(START + """
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QColor, QGuiApplication, QImage
+from aov.studio import art
+app = QGuiApplication([])
+art.paths.SKIN_CATALOG, art.pictures.KEPT, art.pictures.FOLDER, art.SKINS = root / "skins.json", root / "pictures.json", root, root / "none"
+maker, colour = art.Art(), lambda: maker.requestImage("hero/Ann/0/" + art.stamp(), None, QSize(40, 40)).pixelColor(2, 2).name()
+out = [colour()]
+red = QImage(8, 8, QImage.Format.Format_RGB32); red.fill(QColor("#ff0000")); red.save(str(root / "ann.png"))
+art.paths.SKIN_CATALOG.write_text(json.dumps({"heroes": {"7": {"name": "Ann", "skins": {"0": {"name": "Ann"}}}}}))
+art.pictures.KEPT.write_text(json.dumps({"7": {"0": {"small": "ann.png"}}}))
+out.append(colour())
+print(json.dumps({"out": out}))
+""")
+        self.assertEqual(told["out"], ["#343434", "#ff0000"])
+
     def test_another_match_with_more_or_fewer_fights(self):
         """run_ fails on every TypeError of the screen, also while its lists change."""
         told = self.run_(SHOWN + """

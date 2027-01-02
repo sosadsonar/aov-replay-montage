@@ -22,7 +22,7 @@ from aov.replay.fights import FORMAT, heat
 from aov.scene.clip_rows import bodiless, outdated
 from aov.scene.film_unreal import FULL, ROOM_DEPTH
 from aov.scene.project import ENDING, problem
-from aov.studio import colours
+from aov.studio import art, colours
 from aov.studio.keys import Keys
 
 HOME = paths.OUT / "studio"                              # what the window keeps for itself
@@ -361,6 +361,8 @@ class Work(QObject):
 
     def show(self, rows, whole=False):
         """whole: the phone was read as well. Else what is known of it stays."""
+        for row in rows:                                 # a match may have been played to its end while this list was made
+            row["read"] = row["read"] or (paths.OUT / "native-battle" / f"{row['match']}.pkl.gz").exists()
         known = {r["match"] for r in rows}
         self.rows = rows if whole else sorted([*rows, *(r for r in self.rows if not r["here"] and r["match"] not in known)], key=lambda r: r["start"] or 0, reverse=True)
         gone = bool(self._match) and self._match not in {r["match"] for r in self.rows}
@@ -498,9 +500,11 @@ class Work(QObject):
                 self.listed.emit()
 
         def done(job):
-            row["read"] = job.state == "done"
+            for one in self.rows:                        # not the row from before: the list may have been made anew meanwhile
+                if one["match"] == row["match"]:
+                    one["read"] = job.state == "done"
             self.listed.emit()
-            if row["read"]:
+            if job.state == "done":
                 self.ask(row["match"])
         self.run("read", row["match"], ["aov.native.battle", row["match"], "--quiet"], line=line, done=done)
         self.listed.emit()
@@ -1170,6 +1174,7 @@ class Work(QObject):
     preparing = Property(bool, lambda self: bool(self.busy("game")), notify=worked)
     preparing_step = Property(str, lambda self: self.doing, notify=worked)
     needs_phone = Property(bool, lambda self: self.lacks["phone"], notify=listed)
+    pictured = Property(str, lambda self: art.stamp(), notify=listed)
     phone_state = Property(str, lambda self: self.phone, notify=listed)
     phone_list = Property("QVariantList", lambda self: self.phones, notify=listed)
     phone_used = Property(str, get_phone, notify=listed)

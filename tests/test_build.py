@@ -268,6 +268,15 @@ class Phone(unittest.TestCase):
             self.assertEqual([next(states) for _ in range(4)], [("unauthorized", []), ("device", one), ("offline", []), ("", [])])
             states.close()
 
+    def test_an_emulator_that_is_not_there_is_no_phone(self):
+        """adb listed one behind whose door nobody answered, and the app said that a phone was plugged in and could not be read."""
+        gone = "emulator-5562\toffline\n"
+        rows = [gone, "emulator-5562\tconnecting\n", gone + "7\tdevice\n", gone, gone + "7\toffline\n", "10.0.0.2:5555\toffline\n", "emulator-5562\tdevice\n"]
+        with mock.patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(self.server(rows))}):
+            states = device.watch(wait=0)
+            self.assertEqual([next(states)[0] for _ in range(6)], ["", "device", "", "offline", "", "device"])
+            states.close()
+
     def test_adb_only_starts_its_server(self):
         """Also one that does not come to an end with it; and without adb there is no phone, but no crash."""
         with socket.create_server(("127.0.0.1", 0)) as door:

@@ -5,7 +5,7 @@ A packaged copy (tools/package.py) brings ffmpeg in bin/ beside this folder. adb
 import os
 from pathlib import Path
 
-__version__ = "0.1.2"                                    # the tag of a release is this with a "v" in front (tools/package.py compares them)
+__version__ = "0.1.3"                                    # the tag of a release is this with a "v" in front (tools/package.py compares them)
 
 _OWN = Path(__file__).resolve().parent.parent / "bin"
 _FETCHED = Path(os.environ.get("AOV_LAB", Path.home() / "aov-lab")) / "tools" / "platform-tools"
